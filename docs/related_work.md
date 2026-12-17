@@ -93,3 +93,9 @@ in [model_benchmark.md](model_benchmark.md).
 - **The KiCad file reader** (`src/agentic_pcb/kicad/schematic.py`): kiutils and kicad-sch-api do not support
   KiCad 10 files; kicad-skip is unmaintained. The reader is read-only and small; writing stays with KiCad,
   the MCP servers or schematizer.
+
+## Added 2026-12-17: board corpora and HeyPCB
+- **HeyPCB** (https://heypcb.ai, HeyPCB, Inc.): a commercial AI PCB designer ("Describe it. Get a board."), working on KiCad-native files. Its paid plans offer "API and MCP access". Its public gallery, Circuit World (https://heypcb.ai/explore), showed 42,222 boards on 2026-12-17; many are imported from public GitHub KiCad repositories, labelled with the upstream author, repo link and licence. The terms forbid scraping ("Reverse engineer, scrape, or abuse the Service beyond normal product use"), so it is not a data source for agentic-pcb. It is a related product and a possible "agent product" arm of the benchmark, if its terms allow that.
+- **HardLabs, "State of Open Hardware on GitHub 2026"** (https://www.hardlabs.io/reports/state-of-open-hardware-2026): KiCad files of 21,229 public GitHub repositories, 40,424 boards, data as of 2026-10-13. Aggregate CSVs can be downloaded and must be credited. It is useful for choosing a corpus.
+- **Open Schematics** (https://huggingface.co/datasets/bshada/open-schematics): about 88k schematic records with renders and PCB files, labelled CC-BY-4.0. The source projects keep their own licences.
+- **Use in agentic-pcb:** a human-design baseline for the readability and layout metrics (score distribution over many open boards, computed on Euler from the original GitHub repos; only metrics are published, no files). Not a source of benchmark tasks: the models have likely seen these boards in training.
