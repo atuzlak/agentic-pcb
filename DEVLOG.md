@@ -49,3 +49,7 @@ Dated entries, newest last. Authors: Aleksandar Tuzlak, with Claude Code (Opus 5
 **Open**
 - Licence (MIT or Apache-2.0), KiCad 10 vs 11 as the minimum, the schematic approach, the reviewer vendor,
   the budget split between development and benchmark, Euler access and ETH's view on unattended agents.
+
+## 2026-12-17 (later) — ngspice note, Euler result
+- ngspice 45.2: plain `v(node)` in an AC `.meas` gives the real part, not the magnitude; use `vdb()`, `vm()` or `mag()`. A batch deck needs `.save`, and with `.ac` and `.tran` in one deck the AC `.meas` results can go missing (found while building the Euler check kit). The bass-interface decks are not affected: all their AC measurements use `vdb()` or `mag()`. agentic-pcb's rules and SPICE gate must state this.
+- Euler: the author's account has public shares only, so it has CPUs but no GPUs (`srun --gpus=1` → "Invalid account or account/partition combination"). The check kit is in a separate local repo, `agentic-pcb-euler-check`.
