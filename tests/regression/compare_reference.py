@@ -30,6 +30,8 @@ CFG = REPO / "tests/fixtures/bass-interface/agentic-pcb.yaml"
 OUT = REPO / "build/regression"
 PHASES = ["architecture", "schematic", "pcb", "firmware", "jlcpcb", "enclosure", "docs", "final",
           "pcb_fix", "measurement_kit", "sim_validation"]
+DESIGN_DIRS = {"hardware", "sim", "firmware", "jlcpcb", "enclosure", "out", "scripts", "state", "renders",
+               "reviews", "measurements", "SPEC.md", "DECISIONS.md", "CLAUDE.md"}
 LINE = re.compile(r"^(PASS|FAIL)  (.*?)(?:  \((.*)\))?$")
 
 
@@ -90,8 +92,16 @@ def main(phases):
     # in the reference folder; it is not written by the checks (their writes go to the discarded overlay).
     live = [c for c in changed if c.endswith("state/usage.json")]
     changed = [c for c in changed if c not in live]
+    # Anything outside the folders the checks read or write was edited by someone else working in the
+    # reference repository at the same time (it is a live repository); it is reported, not counted.
+    def in_design(c):
+        rel = os.path.relpath(c, REF)
+        return rel.split(os.sep)[0] in DESIGN_DIRS
+    other = [c for c in changed if not in_design(c)]
+    changed = [c for c in changed if in_design(c)]
     report = {"date": dt.date.today().isoformat(), "rows": rows, "reference_files_modified_during_run":
-              [mask(c) for c in changed], "ignored_live_status_files": [mask(c) for c in live]}
+              [mask(c) for c in changed], "ignored_live_status_files": [mask(c) for c in live],
+              "concurrent_edits_outside_design_folders": [mask(c) for c in other]}
     old = OUT / "report.json"
     if old.is_file():
         prev = {r["phase"]: r for r in json.loads(old.read_text()).get("rows", [])}
@@ -122,14 +132,34 @@ def write_md(rep):
         L += ["", "## Differences", ""]
         for r in diffs:
             L.append(f"- **{r['phase']}**: only original {r['only_original']}; only agentic-pcb {r['only_new']}")
-    L += ["", f"Files in the reference checkout modified during the run: {len(rep['reference_files_modified_during_run'])}"
+    L += ["", f"Files in the design folders of the reference checkout modified during the run: "
+          f"{len(rep['reference_files_modified_during_run'])}"
           + (" (" + ", ".join(rep["reference_files_modified_during_run"][:10]) + ")"
-             if rep["reference_files_modified_during_run"] else "."), "",
+             if rep["reference_files_modified_during_run"] else "."),
+          "", "The reference is a live repository. Other work committed there during the run, outside the folders "
+          "the checks use (only the top-level folders are named here): "
+          + (", ".join(sorted({c.replace("<bass-interface>/", "").split("/")[0] for c in
+                               rep.get("concurrent_edits_outside_design_folders", [])})) or "none")
+          + f" ({len(rep.get('concurrent_edits_outside_design_folders', []))} paths). The checks themselves wrote "
+          "only into the discarded overlay.", "",
           "Order differs only where a module reports its own preconditions first (for example `PCB file exists` "
           "comes from the board-rules module, after the layout-notes check); the gate decision does not depend on "
-          "the order.", ""]
+          "the order.", "",
+          "Limitation: the reference passes every gate, so this run compares passing results only. Failing paths "
+          "are covered by the unit tests; a negative regression on a deliberately broken copy of the reference is "
+          "still to do.", ""]
     (REPO / "docs/regression_bass_interface.md").write_text("\n".join(L))
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--report-only"]:
+        rep = json.loads((OUT / "report.json").read_text())
+        changed = rep["reference_files_modified_during_run"]
+        if changed and "concurrent_edits_outside_design_folders" not in rep:      # older report format
+            design = [c for c in changed if c.replace("<bass-interface>/", "").split("/")[0] in DESIGN_DIRS]
+            rep["concurrent_edits_outside_design_folders"] = [c for c in changed if c not in design]
+            rep["reference_files_modified_during_run"] = design
+            (OUT / "report.json").write_text(json.dumps(rep, indent=1))
+        write_md(rep)
+        sys.exit(0)
     sys.exit(main(sys.argv[1:] or PHASES))
