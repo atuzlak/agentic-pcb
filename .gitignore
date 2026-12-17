@@ -1,0 +1,13 @@
+# generated output: everything a run or a check produces goes to build/
+build/
+.agentic-pcb/
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+# KiCad backups and locks (also in test projects)
+*-backups/
+*.lck
+~*.lck
+fp-info-cache

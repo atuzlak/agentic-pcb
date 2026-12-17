@@ -1,0 +1,5 @@
+model,aliases,input,output,cache_read,cache_write_5m,cache_write_1h,web_search_per_request,source
+claude-opus-5-5,opus,4.0,20.0,0.2,5.0,8.0,0.01,"published list price (cached 2026-11-03); cache writes 1.25x / 2x input"
+claude-sonnet-5-5,sonnet,2.0,10.0,0.10,2.5,4.0,0.01,"author's value 2026-12-17"
+claude-haiku-5-5,haiku,0.1,0.5,0.01,0.125,0.2,0.01,"published input/output (cached 2026-11-03); cache read assumed 0.1x input, writes 1.25x / 2x input"
+claude-fable-5-2,fable,8.0,40.0,0.2,10.0,16.0,0.01,"least-squares fit to 13 recorded cost states; matches the published input/output price"

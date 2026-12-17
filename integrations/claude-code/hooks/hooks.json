@@ -1,0 +1,19 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {"matcher": "*", "hooks": [{"type": "command", "command": "agentic-pcb hook pretooluse", "timeout": 30}]}
+    ],
+    "PostToolUse": [
+      {"matcher": "*", "hooks": [{"type": "command", "command": "agentic-pcb hook posttooluse", "timeout": 30}]}
+    ],
+    "Stop": [
+      {"hooks": [{"type": "command", "command": "agentic-pcb hook stop", "timeout": 60}]}
+    ],
+    "SubagentStop": [
+      {"hooks": [{"type": "command", "command": "agentic-pcb hook subagent-stop", "timeout": 60}]}
+    ],
+    "UserPromptSubmit": [
+      {"hooks": [{"type": "command", "command": "agentic-pcb hook prompt", "timeout": 30}]}
+    ]
+  }
+}

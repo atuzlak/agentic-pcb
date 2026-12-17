@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "agentic-pcb": {"command": "agentic-pcb", "args": ["mcp"]}
+  }
+}

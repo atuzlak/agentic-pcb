@@ -1,0 +1,159 @@
+"""Project configuration = project file + profile + workflow variant, merged into one object.
+
+``agentic-pcb.yaml`` (in the project root, or passed with ``--config`` for a project that must
+stay read-only) names the profile and the variant and maps the profile's path placeholders to
+the project's files. Relative paths in it are relative to the config file.
+"""
+from __future__ import annotations
+
+import copy
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import yaml
+
+PKG = Path(__file__).resolve().parent
+REPO = PKG.parent.parent                       # source checkout: <repo>/src/agentic_pcb
+SEARCH = [Path(p) for p in os.environ.get("AGENTIC_PCB_PATH", "").split(os.pathsep) if p] + [REPO, PKG / "data"]
+
+
+def find_resource(kind: str, name: str) -> Path:
+    """profiles/<name>, variants/<name>.yaml, agents/<name>.md in AGENTIC_PCB_PATH, the checkout, package data."""
+    p = Path(name)
+    if p.exists():
+        return p.resolve()
+    for base in SEARCH:
+        for cand in (base / kind / name, base / kind / f"{name}.yaml", base / kind / f"{name}.md"):
+            if cand.exists():
+                return cand
+    raise FileNotFoundError(f"{kind[:-1]} '{name}' not found in {[str(s / kind) for s in SEARCH]}")
+
+
+def load_yaml(p: Path) -> dict:
+    return yaml.safe_load(Path(p).read_text()) or {}
+
+
+@dataclass
+class Variant:
+    name: str = "default"
+    description: str = ""
+    max_attempts: int = 5
+    require_toolchain_gate: bool = True
+    roles: dict = field(default_factory=dict)          # role -> {agent, model, ...}
+    reviewer: dict = field(default_factory=dict)       # strictness, visual_schematic_review, ...
+    prompt_fragments: list = field(default_factory=list)
+    gates: dict = field(default_factory=dict)          # phase -> {add: [...], remove: [...], replace: [...]}
+    check_options: dict = field(default_factory=dict)  # check name -> params merged into every use
+    budget_usd_per_run: float | None = None            # the run pauses (resumable) when reached
+    budget_usd_per_month: float | None = None          # calendar month, ledger in build/ledger/
+    budget_usd_per_provider_month: dict = field(default_factory=dict)   # provider -> USD (0 = not allowed)
+    price_table: str | None = None                     # CSV, USD per million tokens; default: package data
+    raw: dict = field(default_factory=dict)
+
+    @classmethod
+    def load(cls, ref: str | dict | None) -> "Variant":
+        if ref is None:
+            return cls()
+        data = ref if isinstance(ref, dict) else load_yaml(find_resource("variants", ref))
+        base = {}
+        if data.get("extends"):
+            base = cls.load(data["extends"]).raw
+        merged = deep_merge(base, data)
+        if data.get("replace_roles"):          # do not inherit the parent's per-role settings
+            merged["roles"] = copy.deepcopy(data.get("roles", {}))
+        known = {k: merged[k] for k in cls.__dataclass_fields__ if k in merged and k != "raw"}
+        return cls(**known, raw=merged)
+
+    def role(self, role: str) -> dict:
+        d = {"agent": "claude", "model": "inherit"}
+        d.update(self.roles.get("default", {}))
+        d.update(self.roles.get(role, {}))
+        return d
+
+
+def deep_merge(a: dict, b: dict) -> dict:
+    out = copy.deepcopy(a)
+    for k, v in (b or {}).items():
+        if k == "extends":
+            continue
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = deep_merge(out[k], v)
+        else:
+            out[k] = copy.deepcopy(v)
+    return out
+
+
+@dataclass
+class Project:
+    config_path: Path | None
+    root: Path
+    build: Path
+    state_dir: Path
+    reviews: Path
+    python: str
+    paths: dict
+    profile_dir: Path
+    profile: dict
+    phases: dict                    # name -> {deps, agent, checks, include, freeze, max_attempts}
+    variant: Variant
+    raw: dict
+
+    @classmethod
+    def load(cls, config: str | Path | None = None, root: str | Path | None = None,
+             variant: str | None = None, build: str | Path | None = None) -> "Project":
+        cfg_path = Path(config).resolve() if config else None
+        if cfg_path is None:
+            here = Path(root or Path.cwd()).resolve()
+            for d in [here] + list(here.parents):
+                if (d / "agentic-pcb.yaml").is_file():
+                    cfg_path = d / "agentic-pcb.yaml"
+                    break
+        if cfg_path is None:
+            raise FileNotFoundError("no agentic-pcb.yaml found (run `agentic-pcb init` or pass --config)")
+        raw = load_yaml(cfg_path)
+        base = cfg_path.parent
+
+        def rel(key, default):
+            p = Path(os.path.expandvars(os.path.expanduser(str(raw.get(key, default)))))
+            return p if p.is_absolute() else (base / p).resolve()
+
+        proj_root = Path(root).resolve() if root else rel("root", ".")
+        prof_dir = find_resource("profiles", raw.get("profile", "mixed-signal-audio"))
+        profile = load_yaml(prof_dir / "profile.yaml") if (prof_dir / "profile.yaml").is_file() else {}
+        phases = load_yaml(prof_dir / "phases.yaml").get("phases", {})
+        phases = deep_merge(phases, raw.get("extra_phases", {}))
+        var = Variant.load(variant or raw.get("variant") or profile.get("default_variant"))
+        var = Variant.load(deep_merge(var.raw, raw.get("variant_overrides", {}))) if raw.get("variant_overrides") else var
+        python = str(raw.get("python", "python3"))
+        if "/" in python and not os.path.isabs(python):
+            python = str(proj_root / python)
+        paths = {**profile.get("paths", {}), **raw.get("paths", {})}
+        b = Path(build).resolve() if build else rel("build", "build")
+        return cls(config_path=cfg_path, root=proj_root, build=b, state_dir=rel("state_dir", ".agentic-pcb"),
+                   reviews=(proj_root / raw.get("reviews", "reviews")), python=python, paths=paths,
+                   profile_dir=prof_dir, profile=profile, phases=phases, variant=var, raw=raw)
+
+    # -- gates of a phase after the variant is applied
+    def gate_checks(self, phase: str, _seen=None) -> list[dict]:
+        _seen = _seen or set()
+        if phase in _seen:
+            raise ValueError(f"include cycle at phase '{phase}'")
+        _seen = _seen | {phase}
+        p = self.phases[phase]
+        checks: list[dict] = []
+        for inc in p.get("include", []):
+            checks += self.gate_checks(inc, _seen)
+        checks += [dict(c) for c in p.get("checks", [])]
+        g = self.variant.gates.get(phase, {})
+        if "replace" in g:
+            checks = [dict(c) for c in g["replace"]]
+        remove = set(g.get("remove", []))
+        checks = [c for c in checks if c.get("check") not in remove and c.get("id") not in remove]
+        checks += [dict(c) for c in g.get("add", [])]
+        for c in checks:                    # the variant is the experiment knob: its options win
+            c.update({k: v for k, v in self.variant.check_options.get(c.get("check"), {}).items() if k != "check"})
+        return checks
+
+    def max_attempts(self, phase: str) -> int:
+        return int(self.phases[phase].get("max_attempts", self.variant.max_attempts))

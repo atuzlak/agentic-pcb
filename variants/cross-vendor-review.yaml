@@ -1,0 +1,6 @@
+# Mixed setup: one vendor designs, another one reviews (independence beyond fresh context).
+extends: default
+name: cross-vendor-review
+description: Claude designs, Codex CLI reviews
+roles:
+  reviewer: {agent: codex, model: inherit}

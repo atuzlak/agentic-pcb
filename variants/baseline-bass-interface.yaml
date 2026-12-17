@@ -1,0 +1,14 @@
+# Reproduces the gates of the bass-interface run (its scripts/check.py) and nothing else.
+# Used for the regression test and as the baseline arm of workflow comparisons.
+name: baseline-bass-interface
+description: original bass-interface gates, single model for every role, no budget caps
+max_attempts: 5
+require_toolchain_gate: false
+git_snapshots: false
+roles:
+  default: {agent: claude, model: inherit}
+reviewer:
+  strictness: strict
+  visual_schematic_review: false
+prompt_fragments: [existing-tools-first]
+gates: {}

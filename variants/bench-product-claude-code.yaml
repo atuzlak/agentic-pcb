@@ -1,0 +1,11 @@
+# Benchmark axis 2: the agent product with its native model and its own defaults.
+extends: default
+name: bench-product-claude-code
+replace_roles: true
+description: "axis 2 arm: Claude Code with its default model per role"
+budget_usd_per_run: 25
+budget_usd_per_provider_month: {anthropic: 100}
+bench: {repetitions: 3, wall_time_h: 12, product: claude-code}
+roles:
+  default:  {agent: claude, model: inherit, effort: inherit}
+  reviewer: {agent: claude, model: inherit, effort: inherit}

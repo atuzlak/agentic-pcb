@@ -1,0 +1,149 @@
+"""Start a role (above all the reviewer) as a fresh headless session of the configured agent.
+
+Independence of the review must not depend on whether an agent supports subagents: the core
+starts a new process with a fresh context, the reviewer gets read-only tools, and the core
+writes reviews/<phase>.md from the reviewer's final message. Default is a dry run that only
+prints the command; ``execute=True`` really starts the agent (not used by the tests).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import shlex
+import subprocess
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+import yaml
+
+from .budget import provider_of
+from .config import PKG, Project, find_resource
+
+PLACEHOLDERS = ("prompt_file", "prompt", "model", "root", "output", "max_turns", "base_url", "provider")
+
+
+def launchers(project: Project | None = None) -> dict:
+    data = yaml.safe_load((PKG / "data" / "launchers.yaml").read_text())
+    if project:
+        data.update(project.raw.get("launchers", {}))
+    return data
+
+
+def expand(template: list, values: dict) -> list[str]:
+    out: list[str] = []
+    for item in template:
+        if isinstance(item, list):
+            used = [p for p in PLACEHOLDERS if any("{" + p + "}" in str(t) for t in item)]
+            if any(values.get(p) in (None, "", "inherit") for p in used):
+                continue
+            out += expand(item, values)
+        else:
+            s = str(item)
+            for p in PLACEHOLDERS:
+                s = s.replace("{" + p + "}", str(values.get(p, "") or ""))
+            out.append(s)
+    return out
+
+
+def review_prompt(project: Project, phase: str) -> str:
+    tmpl = find_resource("agents", "reviewer").read_text()
+    body = tmpl.split("---", 2)[-1] if tmpl.startswith("---") else tmpl
+    strict = project.variant.reviewer.get("strictness", "strict")
+    checks = [c.get("check") for c in project.gate_checks(phase)]
+    visual = project.variant.reviewer.get("visual_schematic_review", True) and phase in (
+        "schematic", "final") or "schematic_readability" in checks
+    lines = [body.strip(), "", "## This review", "",
+             f"- Phase: **{phase}**. Project root: `{project.root}`.",
+             f"- Gate checks of this phase: {', '.join(dict.fromkeys(checks))}. The tool ran them just before "
+             f"starting you; the output is in `build/checks/{phase}.txt`. Re-run with `agentic-pcb check {phase}` "
+             "if your tools allow it.",
+             f"- Strictness: **{strict}** ({STRICTNESS[strict]}).",
+             "- You have read-only tools. Your final message IS the review: the tool writes it to "
+             f"`reviews/{phase}.md`. It must end with the line `VERDICT: PASS` or `VERDICT: FAIL`."]
+    if visual:
+        lines.append("- This phase includes the schematic: do the readability and maintainability review with the "
+                     "rendered pages in `build/readability/png/` and `build/readability/report.md` (section "
+                     "\"Schematic readability and maintainability\" above).")
+    for frag in project.variant.prompt_fragments:
+        p = project.profile_dir / "prompts" / f"{frag}.md"
+        if p.is_file():
+            lines += ["", p.read_text().strip()]
+    return "\n".join(lines) + "\n"
+
+
+STRICTNESS = {
+    "strict": "FAIL on any blocker or major finding",
+    "standard": "FAIL on any blocker, or on more than two major findings",
+    "lenient": "FAIL on blockers only",
+}
+
+
+@dataclass
+class Launch:
+    role: str
+    agent: str
+    command: list[str]
+    result: str
+    output: Path
+    prompt_file: Path
+    env: dict | None = None
+    provider: str = "other"
+
+    def shell(self) -> str:
+        cmd = [c if len(c) < 200 else f"$(cat {shlex.quote(str(self.prompt_file))})" for c in self.command]
+        envs = [f"{k}={shlex.quote(v)}" for k, v in (self.env or {}).items()]
+        return " ".join(envs + [c if c.startswith("$(") else shlex.quote(c) for c in cmd])
+
+
+def plan(project: Project, role: str, phase: str, prompt: str) -> Launch:
+    r = project.variant.role(role)
+    agents = launchers(project)
+    if r["agent"] not in agents:
+        raise KeyError(f"no launcher for agent '{r['agent']}' (known: {', '.join(agents)})")
+    spec = agents[r["agent"]]
+    outdir = project.build / "sessions"
+    outdir.mkdir(parents=True, exist_ok=True)
+    pf = outdir / f"{role}-{phase}.prompt.md"
+    pf.write_text(prompt)
+    out = outdir / f"{role}-{phase}.out.md"
+    model = r.get("model")
+    vals = {"prompt": prompt, "model": model, "root": str(project.root), "output": str(out),
+            "max_turns": r.get("max_turns"), "base_url": r.get("base_url"), "prompt_file": str(pf),
+            "provider": (model or "").split("/", 1)[0] if model and "/" in model else r.get("provider")}
+    # the reviewer always gets the read-only template; other roles the "work" template if there is one
+    work = role != "reviewer"
+    tmpl = spec.get("work", spec["command"]) if work else spec["command"]
+    env = {}
+    for k, v in {**(spec.get("env") or {}), **((spec.get("work_env") or {}) if work else {})}.items():
+        val = expand([v], vals)[0] if not isinstance(v, list) else "".join(expand(v, vals))
+        if val:
+            env[k] = val
+    provider = r.get("provider") or spec.get("provider") or provider_of(model)
+    return Launch(role, r["agent"], expand(tmpl, vals), spec.get("result", "stdout"), out, pf, env, provider)
+
+
+def sha(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def execute(launch: Launch, project: Project, timeout: int = 7200) -> tuple[str, dict]:
+    """Really start the agent -> (final message, metadata for the recorder). Never called in dry-run mode."""
+    t0 = time.time()
+    import os
+    proc = subprocess.run(launch.command, cwd=project.root, capture_output=True, text=True, timeout=timeout,
+                          env={**os.environ, **(launch.env or {})})
+    meta = {"agent": launch.agent, "returncode": proc.returncode, "duration_s": round(time.time() - t0, 1),
+            "stderr_tail": proc.stderr[-500:]}
+    (project.build / "sessions" / f"{launch.role}.stdout.txt").write_text(proc.stdout)
+    kind, _, arg = launch.result.partition(":")
+    if kind == "stdout_json":
+        try:
+            data = json.loads(proc.stdout)
+            meta["result_json"] = data
+            return str(data.get(arg, "")), meta
+        except ValueError:
+            return proc.stdout, meta
+    if kind == "file":
+        return (launch.output.read_text() if launch.output.is_file() else proc.stdout), meta
+    return proc.stdout, meta

@@ -1,0 +1,19 @@
+# Benchmark axis 1 base: one fixed open-source harness (opencode), only the model changes.
+# Every arm extends this file and sets `model` (and base_url for a local server). All roles, including
+# the in-run reviewer, use the arm's model; the final score uses the fixed judge in bench/ instead.
+extends: default
+name: bench-harness-base
+replace_roles: true
+description: fixed harness (opencode, pinned version), same gates, budget and limits for every arm
+max_attempts: 5
+budget_usd_per_run: 25
+budget_usd_per_month: 100
+budget_usd_per_provider_month: {anthropic: 100, openai: 0, google: 0, xai: 0, github: 0, local: 0}
+bench:
+  harness: opencode
+  harness_version: "2.6.0"        # pin; record the container image digest in the run config
+  repetitions: 3
+  wall_time_h: 12
+roles:
+  default:  {agent: opencode, model: inherit, effort: inherit}
+  reviewer: {agent: opencode, model: inherit, effort: inherit}

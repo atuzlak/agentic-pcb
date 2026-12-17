@@ -1,0 +1,16 @@
+{
+  "name": "agentic-pcb",
+  "version": "0.0.1",
+  "description": "Gated, recorded workflow in which AI agents design PCBs from a specification: role agents, stop guard, never-weaken-a-check guard, usage recording, and the agentic-pcb MCP server (pre-alpha).",
+  "author": {
+    "name": "Aleksandar Tuzlak"
+  },
+  "keywords": [
+    "kicad",
+    "pcb",
+    "hardware",
+    "electronics",
+    "agents",
+    "workflow"
+  ]
+}

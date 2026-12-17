@@ -1,0 +1,12 @@
+{
+  "name": "agentic-pcb",
+  "description": "agentic-pcb: gated AI workflow for PCB design (pre-alpha, not published)",
+  "owner": {"name": "Aleksandar Tuzlak"},
+  "plugins": [
+    {
+      "name": "agentic-pcb",
+      "source": "./integrations/claude-code",
+      "description": "Role agents, gates, guards and the MCP server of agentic-pcb"
+    }
+  ]
+}

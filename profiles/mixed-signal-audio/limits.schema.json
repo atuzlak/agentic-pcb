@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ngspice limits for the ngspice_meas check",
+  "description": "deck file name -> .meas name -> bounds derived from SPEC.md (cite the requirement number in the deck)",
+  "type": "object",
+  "additionalProperties": {
+    "type": "object",
+    "minProperties": 1,
+    "additionalProperties": {
+      "type": "object",
+      "properties": {"min": {"type": "number"}, "max": {"type": "number"}, "unit": {"type": "string"},
+                     "req": {"type": "string", "description": "SPEC requirement number"}},
+      "anyOf": [{"required": ["min"]}, {"required": ["max"]}]
+    }
+  }
+}

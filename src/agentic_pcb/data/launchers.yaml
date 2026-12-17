@@ -1,0 +1,84 @@
+# How the core starts a fresh, headless session of a coding agent. Formats were looked up in the
+# vendors' docs and in Harbor's agent adapters on 2026-12-17; lines marked "unverified" could not be
+# confirmed from official documentation. Pin the agent versions of a benchmark (docs/model_benchmark.md).
+#
+# command:  read-only template used for the reviewer (the core writes reviews/<phase>.md itself)
+# work:     template for the other roles (writes files; run it only inside a sandbox or container)
+# env / work_env: environment variables (same placeholders)
+# result:   where the final message is: stdout_json:<key> | file:{output} | stdout
+# provider: who is billed (for budget_usd_per_provider_month); default: from the model id
+# Placeholders: {prompt} {prompt_file} {model} {root} {output} {max_turns} {base_url} {provider}.
+# A list inside a template is an optional group, dropped when one of its placeholders is empty or "inherit".
+
+# ---------------------------------------------------------------- agent products (native model)
+
+claude:
+  provider: anthropic
+  command: [claude, -p, "{prompt}", [--model, "{model}"], --output-format, json,
+            --permission-mode, dontAsk, --allowedTools, "Read", "Grep", "Glob", "Bash(agentic-pcb check *)",
+            [--max-turns, "{max_turns}"], --no-session-persistence]
+  work: [claude, -p, "{prompt}", [--model, "{model}"], --output-format, json, --permission-mode, acceptEdits,
+         --allowedTools, "Read", "Grep", "Glob", "Edit", "Write", "Bash", "mcp__agentic-pcb", [--max-turns, "{max_turns}"]]
+  result: stdout_json:result
+
+codex:
+  provider: openai
+  command: [codex, exec, [-m, "{model}"], -C, "{root}", --sandbox, read-only, --skip-git-repo-check,
+            --ephemeral, -o, "{output}", "{prompt}"]
+  work: [codex, exec, [-m, "{model}"], -C, "{root}", --sandbox, workspace-write, --json, -o, "{output}", "{prompt}"]
+  result: "file:{output}"
+
+gemini:
+  provider: google
+  command: [gemini, -p, "{prompt}", [-m, "{model}"], --output-format, json, --approval-mode, plan]
+  work: [gemini, -p, "{prompt}", [-m, "{model}"], --output-format, json, --approval-mode, yolo]
+  result: stdout_json:response
+
+antigravity:   # Google's successor CLI for some account types; -p reportedly hangs without a TTY (unverified)
+  provider: google
+  command: [agy, -p, "{prompt}", [--model, "{model}"], --output-format, json, --mode, plan]
+  result: stdout_json:response
+
+grok:          # Grok Build (formerly Cursor) terminal agent
+  provider: xai
+  command: [grok, --no-auto-update, -p, "{prompt}", [-m, "{model}"], --cwd, "{root}", --output-format, json,
+            [--max-turns, "{max_turns}"]]
+  work: [grok, --no-auto-update, -p, "{prompt}", [-m, "{model}"], --cwd, "{root}", --output-format, json,
+         --always-approve, [--max-turns, "{max_turns}"]]
+  result: stdout_json:result
+
+cursor-agent:  # legacy Cursor CLI name, kept for older installs (unverified after the rename)
+  command: [cursor-agent, -p, "{prompt}", [--model, "{model}"], --output-format, json]
+  result: stdout_json:result
+
+copilot:       # GitHub Copilot CLI (flags from its docs; review template unverified)
+  provider: github
+  command: [copilot, -p, "{prompt}", [--model, "{model}"], --output-format=json, --allow-tool, "shell(agentic-pcb check)"]
+  work: [copilot, -p, "{prompt}", [--model, "{model}"], --output-format=json, --allow-all-tools]
+  result: stdout
+
+# ---------------------------------------------------------------- fixed open-source harnesses (model swapped)
+# Models are "provider/model" ids. For a local vLLM server set base_url in the role, e.g.
+# roles: {default: {agent: opencode, model: vllm/qwen3-coder-30b, base_url: "http://127.0.0.1:8000/v1"}}
+
+opencode:      # MIT; primary harness for the model benchmark. Base URL via opencode.json provider settings
+  command: [opencode, run, --agent, plan, [-m, "{model}"], --format, json, "{prompt}"]
+  work: [opencode, run, [-m, "{model}"], --format, json, --auto, "{prompt}"]
+  result: stdout
+
+goose:         # Apache-2.0; backup harness
+  env: {GOOSE_PROVIDER: "{provider}", GOOSE_MODEL: "{model}", GOOSE_MODE: smart_approve}
+  work_env: {GOOSE_MODE: auto}
+  command: [goose, run, --no-session, --output-format, stream-json, -t, "{prompt}"]
+  result: stdout
+
+mini-swe-agent:  # MIT; neutral bash-only control harness (no MCP: uses the agentic-pcb CLI)
+  env: {HOSTED_VLLM_API_BASE: "{base_url}"}
+  command: [mini-swe-agent, --model, "{model}", --task, "{prompt}", --output, "{output}.traj.json", --exit-immediately]
+  work: [mini-swe-agent, --yolo, --model, "{model}", --task, "{prompt}", --output, "{output}.traj.json", --exit-immediately]
+  result: stdout
+
+qwen:          # Qwen Code (Gemini CLI fork); review template unverified
+  command: [qwen, -p, "{prompt}", [-m, "{model}"], -o, json, --approval-mode, plan]
+  work: [qwen, -p, "{prompt}", [-m, "{model}"], -o, json, --yolo]
+  result: stdout_json:response

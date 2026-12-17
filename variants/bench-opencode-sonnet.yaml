@@ -1,0 +1,6 @@
+extends: bench-harness-base
+name: bench-opencode-sonnet
+description: "axis 1 arm: opencode + Claude Sonnet 5.5 (API key)"
+roles:
+  default:  {agent: opencode, model: anthropic/claude-sonnet-5-5}
+  reviewer: {agent: opencode, model: anthropic/claude-sonnet-5-5}

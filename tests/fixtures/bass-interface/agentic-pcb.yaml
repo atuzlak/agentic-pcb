@@ -1,0 +1,23 @@
+# Project file for the bass-interface reference design (github.com/atuzlak/bass-interface),
+# kept outside that repository so it can be checked read-only. Set AGENTIC_PCB_REFERENCE to a
+# checkout of it. Generated files and state go to agentic-pcb's own build/ folder.
+project: bass-interface
+profile: mixed-signal-audio
+variant: baseline-bass-interface
+root: $AGENTIC_PCB_REFERENCE
+build: ../../../build/regression/new
+state_dir: ../../../build/regression/state
+python: .venv/bin/python            # the reference project's own environment (CadQuery etc.)
+paths:
+  kicad_project: hardware/bass-interface.kicad_pro
+  schematic: hardware/bass-interface.kicad_sch
+  pcb: hardware/bass-interface.kicad_pcb
+  sim: sim
+extra_phases:                       # project-specific round-1 phase of the reference run
+  pcb_fix:
+    agent: layout
+    deps: []
+    include: [pcb, jlcpcb]
+    checks:
+      - {check: nonempty, paths: [hardware/pcb_fix_report.md]}
+      - {check: decoupling_distance, ic_value: RP2040, pairs: [[C641, 45], [C643, 23]], max_mm: 3.0}

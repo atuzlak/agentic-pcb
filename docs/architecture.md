@@ -1,0 +1,186 @@
+# Architecture
+
+agentic-pcb is a gated, recorded workflow in which AI coding agents design a PCB from a written
+specification. It generalises the workflow that produced bass-interface
+(github.com/atuzlak/bass-interface): phases with dependencies, a deterministic check per phase, an
+independent review per phase, and a "done" step that only passes when both pass. Three things are new:
+
+1. **The gates live in the core, not in one agent product.** Any agent (Claude Code, Codex CLI, Gemini or
+   Antigravity CLI, Grok Build/Cursor, an open-source harness) works through the same CLI or MCP server,
+   and `done` re-runs the checks itself.
+2. **Readable, editable schematics are a gate**, measured deterministically and reviewed visually.
+3. **Everything is recorded and budgeted**, so that runs can be compared as a benchmark (models, agents,
+   workflow variants) with cost per completed board as a headline metric.
+
+Status: pre-alpha. The engine, checks, guards, budget, recorder and integrations exist and are tested,
+and the extracted checks reproduce the reference results. No agent run has gone end to end yet.
+
+## Repository layout
+
+```
+src/agentic_pcb/
+  cli.py            agentic-pcb command (status, ready, check, done, review, start, budget, ingest, ...)
+  config.py         project file, profile, variant (with `extends`), gate composition
+  phases.py         phase graph validation, topological order, state (.agentic-pcb/state.json)
+  gates.py          Engine: start, run_checks, done, verdicts, budget, attempts and git snapshots
+  freeze.py         hashes of frozen files; limits may be tightened, never loosened
+  recorder.py       append-only JSONL event log per run
+  tracking.py       run configuration, session-log / OTel ingestion, time statistics, summary, SQLite export
+  budget.py         price table, usage normalisation, month ledger, per-provider caps
+  launcher.py       fresh headless sessions of the configured agent per role (dry run by default)
+  guard.py          hook logic: never weaken a check, protect state/reviews, stop guard, prompt classes
+  rules.py          AGENTS.md and CLAUDE.md from one source
+  mcp_server.py     the same functions over MCP (official Python SDK, optional extra)
+  sexpr.py, kicad/  KiCad file reader (read-only), kicad-cli wrapper, board helpers
+  checks/           one module per check (registry), see below
+  readability/      schematic readability metrics and report
+  data/             price table, launcher templates, core rules
+profiles/<name>/    phase graph, toolchain policy, spec template, limits schema, rules, prompt fragments
+variants/           workflow variants (models per role, extra gates, budgets, reviewer vendor)
+agents/             role templates (architect, schematic, layout, ..., reviewer)
+integrations/       Claude Code plugin, MCP notes
+bench/              benchmark specs, harness and scoring (planned)
+tests/              pytest; regression against the reference design
+build/              everything generated (ignored by git)
+```
+
+## Concepts
+
+**Project file** (`agentic-pcb.yaml` in the design repository) names the profile, the variant and the
+paths of the design files. `agentic-pcb init` writes one; `tests/fixtures/bass-interface/agentic-pcb.yaml`
+maps the reference design.
+
+**Profile** = what kind of board. `profiles/mixed-signal-audio/` defines the phase graph
+(`phases.yaml`), the toolchain policy, the spec template, the limits schema for simulations, profile rules
+and prompt fragments. Its phases and checks reproduce the bass-interface workflow exactly (architecture,
+schematic, pcb, firmware, jlcpcb, enclosure, docs, final, plus the round-1 phases).
+
+**Variant** = how the workflow runs: agent and model (and effort) per role, the reviewer's vendor and
+strictness, extra or removed gates per phase, check options, attempt limit, budgets, prompt fragments.
+Variants can `extend` each other. `baseline-bass-interface` reproduces the original gates; `default` adds
+the readability and hygiene gates and budget caps; `cross-vendor-review` has the reviewer run on another
+vendor's agent; `low-cost` uses cheaper models.
+
+**Phase graph** (YAML):
+
+```yaml
+phases:
+  schematic:
+    deps: [architecture]
+    agent: schematic            # role template in agents/
+    freeze: ["{sim}/limits.json"]   # hashed when the phase is done
+    checks:
+      - {check: erc}
+      - {check: ngspice_meas, sim_dir: "{sim}", limits: "{sim}/limits.json", min_decks: 3}
+  final:
+    deps: [docs]
+    include: [architecture, schematic, pcb, ...]   # re-run every gate
+```
+
+**Checks** are functions registered by name (`@register("erc")`), each in its own module, each emitting
+named PASS/FAIL results with details, writing only to `build/`. They were extracted from the bass-interface
+check script and generalised: files, toolchain, erc, drc, board_stackup, splitplane, ngspice, jlcpcb,
+script, firmware, enclosure_fit, cost_summary, decoupling, and new: **schematic_readability**,
+**project_hygiene**, **toolchain** (policy-driven version check). A crashing check is a failing check.
+
+## The loop and its gates
+
+```
+agentic-pcb start          toolchain gate, run id, freeze SPEC.md and the project file, run config recorded
+agentic-pcb ready          phases whose dependencies are done (empty while the run is paused)
+  agent works on phase P   (its own agent product, through CLI or MCP)
+agentic-pcb check P        gate checks, results to build/checks/P.txt and the event log
+agentic-pcb review P       fresh headless reviewer session (dry run prints the command)
+agentic-pcb verdict P      records reviews/P.md (VERDICT: PASS|FAIL) as one attempt
+agentic-pcb done P         re-runs checks + frozen-file hashes + PASS verdict -> done; freezes P's files
+```
+
+- **`done` trusts nothing the agent says.** It re-runs the checks, verifies that frozen files are
+  unchanged, requires a `VERDICT: PASS` written by a review, and requires the toolchain gate of `start`.
+- **Never weaken a check.** SPEC.md, the project file and each phase's freeze files (for example
+  `sim/limits.json`) are hashed. `refreeze` accepts a changed limits file only if every bound is the same or
+  tighter; loosening needs a human at a terminal. Agent hooks (Claude Code) also refuse such edits before
+  they happen, but the core check holds without them.
+- **Attempts.** Each review verdict is an attempt. After `max_attempts` failures the phase is `blocked`;
+  phases that do not depend on it can continue, and the run ends with the block reported.
+- **Snapshots.** An attempt is one review. With `git_snapshots`, `review --execute` first commits the
+  design repository (`agentic-pcb: <phase> attempt <n>`), so every reviewed state can be restored; the
+  readability report and renders of that attempt are kept in `build/attempts/<phase>-NN/`.
+
+## Toolchain gate (newest stable versions)
+
+The first gate of every run is `toolchain`: for each tool in the profile's `toolchain.yaml` it reads the
+installed version and looks up the newest stable release (PyPI JSON, GitHub releases or tags, GitLab tags
+for KiCad, Repology, apt, flatpak; release candidates and x.99 development versions are skipped). Results
+are cached for a day in `build/cache/`.
+
+Per tool the policy says `min` (hard floor), `outdated: warn|fail` and `optional`. The check writes
+`build/toolchain.json` and `build/toolchain.md` (installed, latest, source, status) and is recorded in the
+run configuration. **It never upgrades anything**; an outdated tool is a warning (or a failure where the
+profile says so) for the user to act on. `--offline` skips the lookups.
+
+## Agent-agnostic design
+
+- **One rules source.** `agentic-pcb rules` renders `AGENTS.md` (core rules, phase table, profile rules,
+  prompt fragments, budget) and a `CLAUDE.md` that only imports it (`@AGENTS.md`) and adds Claude-specific
+  notes. Codex, Gemini CLI (`context.fileName`), Grok Build/Cursor, opencode, goose and Qwen Code read
+  AGENTS.md natively.
+- **Three ways in:** the CLI; the MCP server (`agentic-pcb mcp`: status, ready, check, done, review dry
+  run, readability, budget); and the Claude Code plugin (role agents, skills, hooks, MCP config).
+- **Reviewer launched by the core.** `agentic-pcb review P` builds the review prompt (role template,
+  phase, gate output, strictness, visual-review instructions, prompt fragments) and starts a **fresh
+  headless session** of the agent configured for the reviewer role (`claude -p`, `codex exec`, `gemini -p`,
+  `agy -p`, `grok -p`, `copilot -p`, `opencode run`, `goose run`, `mini-swe-agent`, `qwen -p`) with
+  read-only tools; the core writes `reviews/P.md` from the final message. Templates are in
+  `src/agentic_pcb/data/launchers.yaml`. **By default this is a dry run** that prints the command; only
+  `--execute` starts it.
+- **Hooks are defence in depth.** The Claude Code hooks (PreToolUse, PostToolUse, Stop, SubagentStop,
+  UserPromptSubmit) call `agentic-pcb hook ...`: refuse edits that loosen limits or touch frozen files and
+  state, allow review files only for the reviewer, block stopping while phases are open (unless the run is
+  paused for budget), record tool calls and human prompts. Other agents get the same protection from the
+  core's `done`.
+
+## Budget
+
+The variant sets `budget_usd_per_run`, `budget_usd_per_month` and optionally
+`budget_usd_per_provider_month` (for example `{anthropic: 100, openai: 0}`; 0 means "no credentials").
+Usage comes from the agents' own reports (`claude -p` JSON, session transcripts, Codex rollouts, Gemini JSON,
+OpenTelemetry), is priced with `data/token_prices.csv` (USD per million tokens: input, output, cache read,
+5-minute and 1-hour cache writes, web search) and added to a month ledger in `build/ledger/YYYY-MM.jsonl`.
+
+When a cap is reached the run is **paused**, not killed: the state is saved, `ready` returns nothing, the
+stop guard lets the agent stop, and `agentic-pcb resume` continues once there is budget again (a new month
+or a higher cap). `agentic-pcb summary` reports the cost per completed board.
+
+## Tracking
+
+Every run has an append-only event log (`.agentic-pcb/runs/<run>.jsonl`), a configuration snapshot
+(`build/runs/<run>/config.json`), a summary (`build/runs/<run>/summary.json`) and can be exported with all
+other runs into one SQLite file. Details in [tracking.md](tracking.md).
+
+## Benchmark
+
+The same engine runs the benchmark: a fixed spec, a fixed tool set and budget, and the variant decides the
+agent and model per role. See [model_benchmark.md](model_benchmark.md) and `bench/`.
+
+## What is our own code, and why
+
+| Part | Why no existing tool |
+|---|---|
+| Gate engine, freeze, attempts | Agent products have hooks but no phase gates; copperhead keeps the loop inside one agent. The gates must hold for every agent and for the benchmark harness. |
+| Readability metrics | No KiCad readability linter exists; ERC covers only a few aspects, mostly off by default ([related_work.md](related_work.md)). |
+| KiCad reader | kiutils and kicad-sch-api do not support KiCad 10; KiCad 10 has no schematic API. Read-only and small; writing stays with KiCad and MCP servers. |
+| Budget and ledger | Agent products report cost per session, not across sessions, agents and a month; caps per provider are needed for the benchmark. |
+| Session-log ingestion | Each agent has its own format; OpenTelemetry covers part of it and is used where available. |
+
+Everything else is delegated: KiCad and kicad-cli (ERC, DRC, netlists, renders), ngspice, kicad-splitplane,
+CadQuery, poppler (rasterising), the MCP Python SDK, and the agents themselves.
+
+## Open points
+
+- Licence (see LICENSE-TBD.md), KiCad 10 vs 11 as the minimum, schematic approach (see
+  [schematic_readability.md](schematic_readability.md)), reviewer vendor and budget split.
+- The mirror transform is tested against KiCad; real mirrored symbols from other designs should be added
+  to the tests.
+- The readability weights need calibration against human ratings.
+- No end-to-end run yet; the first one should use the `default` variant on a small spec within the budget.

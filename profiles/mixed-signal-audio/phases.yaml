@@ -1,0 +1,133 @@
+# Phase graph and gate checks of the mixed-signal-audio profile.
+# The gates reproduce the bass-interface run (its scripts/check.py) one to one; the workflow
+# variant adds the new gates (schematic readability, project hygiene, ...) on top.
+# Placeholders: {schematic} {pcb} {kicad_project} {sim} come from the project file's `paths`.
+
+phases:
+  architecture:
+    agent: architect
+    deps: []
+    checks:
+      - check: nonempty
+        paths: [docs/00_assumptions.md, docs/toolchain.md, docs/01_block_diagram.md, docs/02_architecture.md,
+                docs/03_enclosure_concept.md, DECISIONS.md]
+      - {check: kicad_version, min_major: 10}
+      - {check: tool_available, tool: ngspice}
+      - {check: glob_count, pattern: "enclosure/out/mockup_concept*.png", name: "enclosure concept mockup png"}
+
+  schematic:
+    agent: schematic
+    deps: [architecture]
+    freeze: ["{sim}/limits.json"]          # limits are frozen once the schematic phase is done
+    checks:
+      - {check: exists, id: schematic_file, paths: ["{schematic}"], name: "schematic file exists"}
+      - {check: exists, id: project_file, paths: ["{kicad_project}"], name: "KiCad project file exists"}
+      - {check: nonempty, paths: [docs/04_schematic_notes.md]}
+      - {check: erc}
+      - {check: ngspice_meas, sim_dir: "{sim}", limits: "{sim}/limits.json", min_decks: 4}
+
+  pcb:
+    agent: layout
+    deps: [schematic]
+    checks:
+      - {check: nonempty, paths: [docs/05_layout_notes.md]}
+      - {check: nonempty, paths: [hardware/panel_positions.json], min_bytes: 50}
+      - {check: drc}
+      - check: board_stackup
+        max_outline_mm: [100, 100]
+        copper_layers: 4
+        gnd_plane_layer: In1.Cu
+        split_plane_layer: In2.Cu
+        min_split_nets: 2
+        top_side_only: true
+      - {check: splitplane_report, report: hardware/splitplane_report.md}
+
+  firmware:
+    agent: firmware
+    deps: [schematic]
+    checks:
+      - {check: firmware, dir: firmware}
+
+  jlcpcb:
+    agent: release
+    deps: [pcb]
+    checks:
+      - {check: nonempty, paths: [jlcpcb/order_settings.md, jlcpcb/cost_estimate.md]}
+      - {check: jlcpcb_package, dir: jlcpcb, max_extended: 15}
+
+  enclosure:
+    agent: enclosure
+    deps: [pcb]
+    checks:
+      - check: enclosure_fit
+        enclosure: enclosure/out/enclosure.step
+        pcb: enclosure/out/pcb_placed.step
+        max_intersection_mm3: 1.0
+      - {check: exists, id: mockups, paths: [enclosure/out/mockup_front.png, enclosure/out/mockup_back.png]}
+      - {check: nonempty, paths: [docs/08_enclosure_notes.md]}
+      - check: nonempty
+        min_bytes: 50
+        paths: [enclosure/order/box.md, enclosure/order/order_settings.md, enclosure/order/cost_estimate.md,
+                enclosure/order/hardware_parts.csv]
+      - {check: glob_count, pattern: "enclosure/panels/front/*.kicad_pcb", name: "front panel KiCad PCB exists"}
+      - {check: glob_count, pattern: "enclosure/panels/rear/*.kicad_pcb", name: "rear panel KiCad PCB exists"}
+      - check: glob_count
+        pattern: "enclosure/order/*.zip"
+        min_count: 2
+        show_count: true
+        name: "panel Gerber zips in enclosure/order (front + rear)"
+
+  docs:
+    agent: docs
+    deps: [jlcpcb, enclosure, firmware]
+    checks:
+      - check: nonempty
+        paths: [docs/09_assembly_guide.md, docs/10_test_plan.md, docs/11_risks.md, docs/12_compliance.md,
+                docs/13_user_manual.md, README.md]
+      - {check: cost_summary, file: docs/cost_summary.json, units: 5, hard_limit: 80, target: 60}
+      - {check: nonempty, paths: [docs/cost_summary.md]}
+      - check: glob_count
+        pattern: "renders/*.png"
+        min_count: 4
+        min_bytes: 50000
+        show_count: true
+        name: "at least 4 renders in renders/ (>50 kB each)"
+
+  final:
+    agent: reviewer
+    deps: [docs]
+    include: [architecture, schematic, pcb, firmware, jlcpcb, enclosure, docs]
+
+  # bring-up preparation (round 1 of the reference run)
+  measurement_kit:
+    agent: measurement
+    deps: [final]
+    checks:
+      - check: nonempty
+        paths: [docs/measurements/README.md, docs/measurements/templates/setup.md,
+                docs/measurements/templates/results.md, docs/measurements/templates/comparison.md]
+      - check: script
+        requires: docs/measurements/tools/selftest.py
+        command: ["{python}", "docs/measurements/tools/selftest.py"]
+        name: "measurement tools self-test passes"
+        timeout: 900
+
+  sim_validation:
+    agent: sim-validation
+    deps: [measurement_kit]
+    checks:
+      - check: exists
+        paths: [sim/validation/README.md, sim/validation/run_all.py, sim/validation/compare.py,
+                sim/validation/selftest.py]
+      - check: script
+        command: ["{python}", "selftest.py"]
+        cwd: sim/validation
+        requires: sim/validation/selftest.py
+        report_requires: false
+        name: "simulation-vs-measurement self-test passes"
+        timeout: 3600
+      - check: glob_count
+        pattern: "sim/validation/out/*.csv"
+        min_count: 6
+        show_count: true
+        name: "at least 6 simulated metrics written to sim/validation/out"

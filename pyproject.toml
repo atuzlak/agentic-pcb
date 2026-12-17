@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agentic-pcb"
+version = "0.0.1"
+description = "Gated, recorded workflow in which AI agents design PCBs from a specification (pre-alpha)"
+readme = "README.md"
+requires-python = ">=3.11"
+# Licence not decided yet, see LICENSE-TBD.md
+dependencies = ["pyyaml>=6"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+mcp = ["mcp>=2"]
+
+[project.scripts]
+agentic-pcb = "agentic_pcb.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "reference: needs a local checkout of the bass-interface reference design (AGENTIC_PCB_REFERENCE)",
+]
+
+[tool.setuptools.package-data]
+agentic_pcb = ["data/*"]

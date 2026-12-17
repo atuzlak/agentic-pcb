@@ -1,0 +1,38 @@
+# Toolchain policy: always the newest stable versions. The `toolchain` check compares installed
+# and latest stable, warns (or fails, per tool or globally) and never upgrades by itself.
+policy:
+  outdated: warn            # warn | fail
+  unknown_latest: warn      # offline or rate-limited lookups
+  cache_hours: 24
+tools:
+  - name: KiCad
+    installed: {command: [kicad-cli, version], regex: "(\\d+\\.\\d+\\.\\d+)"}
+    latest: {gitlab_tags: kicad/code/kicad}
+    min: "10.0"
+    outdated: fail          # the design files must come from the current stable KiCad
+    upgrade: "distribution package or the KiCad PPA/flatpak; then re-run `agentic-pcb start`"
+  - name: ngspice
+    installed: {command: [ngspice, -v], regex: "ngspice-(\\d+(?:\\.\\d+)*)"}
+    latest: {repology: ngspice}
+    min: "42"
+  - name: poppler (pdftoppm, schematic renders)
+    installed: {command: [pdftoppm, -v], regex: "version (\\d+(?:\\.\\d+)+)"}
+    latest: {repology: poppler}
+    required: false
+  - name: Python
+    installed: {command: [python3, --version], regex: "Python (\\d+\\.\\d+\\.\\d+)"}
+    latest: {repology: python}
+  - name: PyYAML (agentic-pcb)
+    installed: {python_package: PyYAML, python: self}
+    latest: {pypi: PyYAML}
+  - name: kicad-splitplane
+    installed: {python_package: kicad-splitplane}
+    latest: {pypi: kicad-splitplane}
+    required: false
+  - name: CadQuery (enclosure fit check)
+    installed: {python_package: cadquery}
+    latest: {pypi: cadquery}
+    required: false
+  - name: KiCad MCP server (mixelpixx)
+    latest: {github: mixelpixx/KiCAD-MCP-Server}
+    required: false

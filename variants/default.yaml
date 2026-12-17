@@ -1,0 +1,40 @@
+# Default workflow: the reference gates plus readability, hygiene and layout gates, a model per
+# role (cheap for routine roles, strong for the reviewer) and budget caps.
+name: default
+description: reference gates + schematic readability + project hygiene; mixed models; budget caps
+max_attempts: 5
+require_toolchain_gate: true
+git_snapshots: true
+budget_usd_per_run: 40
+budget_usd_per_month: 100
+roles:
+  default:   {agent: claude, model: sonnet, effort: medium}
+  architect: {agent: claude, model: opus, effort: high}
+  schematic: {agent: claude, model: opus, effort: high}
+  layout:    {agent: claude, model: opus, effort: high}
+  docs:      {agent: claude, model: haiku, effort: low}
+  release:   {agent: claude, model: sonnet, effort: medium}
+  reviewer:  {agent: claude, model: opus, effort: high, max_turns: 60}
+reviewer:
+  strictness: strict
+  visual_schematic_review: true
+prompt_fragments: [existing-tools-first, schematic-readability, cost-first]
+gates:
+  schematic:
+    add:
+      - check: schematic_readability
+        min_score: 80
+        max: {off_grid: 0, overlaps: 0, wire_crossings: 0, outside_frame: 0, unannotated: 0,
+              power_symbols_misoriented: 0, titles_too_long: 0}
+        min: {wired_ratio: 0.5, interface_visibility: 0.8}
+      - check: project_hygiene
+        required: ["{kicad_project}", "{schematic}", SPEC.md, DECISIONS.md, docs, .gitignore]
+        source_dirs: [hardware, sim]
+        bom_fields: [MPN, [LCSC, "LCSC Part #", "JLCPCB Part #"], Manufacturer]
+  pcb:
+    add:
+      - check: project_hygiene
+        required: ["{kicad_project}", "{schematic}", "{pcb}"]
+        source_dirs: [hardware, sim]
+        bom_fields: [MPN, [LCSC, "LCSC Part #", "JLCPCB Part #"]]
+check_options: {}

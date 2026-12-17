@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(agentic-pcb status)", "Bash(agentic-pcb ready)", "Bash(agentic-pcb check *)",
+      "Bash(agentic-pcb done *)", "Bash(agentic-pcb budget)", "Bash(agentic-pcb readability *)",
+      "Bash(kicad-cli *)", "Bash(ngspice -b *)", "mcp__agentic-pcb"
+    ],
+    "ask": ["Bash(agentic-pcb review * --execute*)", "Bash(agentic-pcb refreeze *)"],
+    "deny": [
+      "Edit(.agentic-pcb/**)", "Write(.agentic-pcb/**)", "Edit(agentic-pcb.yaml)", "Write(agentic-pcb.yaml)"
+    ]
+  }
+}

@@ -1,0 +1,9 @@
+# Axis 2 arm: needs OpenAI credentials and a non-zero openai cap before it can run.
+extends: bench-product-claude-code
+name: bench-product-codex
+description: "axis 2 arm: Codex CLI with its default model (needs OpenAI credentials)"
+budget_usd_per_provider_month: {anthropic: 0, openai: 0}
+bench: {product: codex}
+roles:
+  default:  {agent: codex, model: inherit}
+  reviewer: {agent: codex, model: inherit}

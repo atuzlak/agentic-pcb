@@ -1,0 +1,12 @@
+# Zero-API-cost arm: open-weight model served by vLLM in the same Slurm job (see docs/model_benchmark.md).
+extends: bench-harness-base
+name: bench-opencode-euler-qwen3coder
+description: "axis 1 arm: opencode + Qwen3-Coder-30B-A3B on vLLM (Euler GPU, no API cost)"
+budget_usd_per_run: null        # no API cost; GPU time is limited by the Slurm job
+budget_usd_per_provider_month: {anthropic: 0, openai: 0, google: 0, xai: 0, github: 0, local: null}
+bench:
+  gpu: "pro_6000:1"               # or a100_80gb:1; FP8 on two 24 GB cards also fits
+  vllm_args: ["--enable-auto-tool-choice", "--tool-call-parser", "qwen3_xml", "--max-model-len", "131072"]
+roles:
+  default:  {agent: opencode, model: vllm/qwen3-coder-30b-a3b, base_url: "http://127.0.0.1:8000/v1"}
+  reviewer: {agent: opencode, model: vllm/qwen3-coder-30b-a3b, base_url: "http://127.0.0.1:8000/v1"}

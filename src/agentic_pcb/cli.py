@@ -1,0 +1,360 @@
+"""agentic-pcb command line. The same functions are exposed by the MCP server (``agentic-pcb mcp``)
+and wrapped by the Claude Code plugin; the gates live here, not in any agent's hooks."""
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import sys
+from pathlib import Path
+
+from . import __version__
+from . import checks as C
+
+
+def _project(a):
+    from .config import Project
+    return Project.load(config=a.config, root=a.root, variant=a.variant, build=a.build)
+
+
+def _engine(a):
+    from .gates import Engine
+    return Engine(_project(a))
+
+
+def cmd_status(a):
+    e = _engine(a)
+    run = e.state.data.get("run") or {}
+    print(f"project {e.p.root.name}  profile {e.p.profile.get('name')}  variant {e.p.variant.name}  "
+          f"run {run.get('id', '(not started)')}" + (f"  PAUSED: {run['paused']}" if run.get("paused") else ""))
+    for n in e.p.phases:
+        p = e.state.data["phases"][n]
+        deps = ", ".join(e.p.phases[n].get("deps", [])) or "-"
+        print(f"{p['status']:8} {n:16} attempts {p.get('attempts', 0)}/{e.p.max_attempts(n)}  deps: {deps}"
+              + (f"  ({p['done_at']})" if p.get("done_at") else ""))
+    sp = e.spend_status()
+    print(f"cost: run USD {sp['run_usd']:.2f} / {sp['budget_usd_per_run']}, month USD {sp['month_usd']:.2f} / "
+          f"{sp['budget_usd_per_month']}")
+    return 0 if e.state.all_done() else 1
+
+
+def cmd_ready(a):
+    e = _engine(a)
+    ok, why = e.can_start_session()
+    if not ok:
+        print(f"(paused) {why}")
+        return 3
+    r = e.state.ready(e.p.phases)
+    print("\n".join(r) if r else "(nothing ready: all done)" if e.state.all_done() else "(none)")
+    return 0
+
+
+def cmd_check(a):
+    e = _engine(a)
+    ok, results = e.run_checks(a.phase)
+    text = C.format_results(results, a.phase)
+    out = e.p.build / "checks" / f"{a.phase}.txt"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(text + "\n")
+    if a.json:
+        print(json.dumps({"phase": a.phase, "ok": ok, "results": [r.as_dict() for r in results]}, indent=1))
+    else:
+        print(text)
+    return 0 if ok else 1
+
+
+def cmd_done(a):
+    e = _engine(a)
+    ok, msg = e.done(a.phase)
+    print(msg)
+    return 0 if ok else 1
+
+
+def cmd_start(a):
+    e = _engine(a)
+    ok, results = e.start(offline=a.offline)
+    print(C.format_results(results, "start (toolchain gate)"))
+    print(f"\nrun {e.rec.run_id} started; versions in {e.p.build / 'toolchain.md'}" if ok else
+          "\nrun not started: fix the toolchain (upgrades only with the user's OK)")
+    return 0 if ok else 1
+
+
+def cmd_review(a):
+    from . import launcher
+    e = _engine(a)
+    ok_budget, why = e.can_start_session()
+    attempt = e.begin_attempt(a.phase, snapshot=a.execute)
+    _, results = e.run_checks(a.phase)
+    (e.p.build / "checks").mkdir(parents=True, exist_ok=True)
+    (e.p.build / "checks" / f"{a.phase}.txt").write_text(C.format_results(results, a.phase) + "\n")
+    e.keep_attempt_artifacts(a.phase, attempt)
+    prompt = launcher.review_prompt(e.p, a.phase)
+    plan = launcher.plan(e.p, a.role, a.phase, prompt)
+    prov_ok, prov_why = e.provider_allowed(plan.provider)
+    if ok_budget and not prov_ok:
+        ok_budget, why = False, prov_why
+    role = e.p.variant.role(a.role)
+    e.rec.log("review_launch", phase=a.phase, attempt=attempt, role=a.role, agent=plan.agent,
+              model=role.get("model"), effort=role.get("effort"), dry_run=not a.execute,
+              prompt_sha256=launcher.sha(prompt), command=plan.command[:2])
+    if not a.execute:
+        print(f"# dry run: {plan.agent} ({role.get('model')}) as {a.role} for phase '{a.phase}', attempt {attempt}")
+        print(f"# prompt: {plan.prompt_file}")
+        print(plan.shell())
+        if not ok_budget:
+            print(f"# note: would not start now: {why}")
+        return 0
+    if not ok_budget:
+        print(why)
+        return 3
+    text, meta = launcher.execute(plan, e.p)
+    e.ingest_result(a.role, plan.agent, meta)
+    out = e.review_path(a.phase)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(text.rstrip() + "\n")
+    print(f"review written to {out}; verdict: {e.record_verdict(a.phase)}")
+    return 0
+
+
+def cmd_verdict(a):
+    e = _engine(a)
+    v = e.record_verdict(a.phase)
+    print(v or "(no review)")
+    return 0 if v == "VERDICT: PASS" else 1
+
+
+def cmd_refreeze(a):
+    ok, msg = _engine(a).refreeze(a.file)
+    print(msg)
+    return 0 if ok else 1
+
+
+def cmd_resume(a):
+    ok, msg = _engine(a).resume()
+    print(msg)
+    return 0 if ok else 1
+
+
+def cmd_budget(a):
+    print(json.dumps(_engine(a).spend_status(), indent=1))
+    return 0
+
+
+def cmd_usage(a):
+    e = _engine(a)
+    from .budget import usage_from_claude_json
+    data = json.loads(Path(a.file).read_text() if a.file else sys.stdin.read())
+    pairs = usage_from_claude_json(data) if ("modelUsage" in data or "usage" in data) else [(a.model, data)]
+    last = {}
+    for model, usage in pairs:
+        last = e.record_usage(a.role, model or a.model or "", usage, source=a.source)
+    print(json.dumps(last, indent=1))
+    return 0 if last.get("ok", True) else 3
+
+
+def cmd_ingest(a):
+    from . import tracking
+    e = _engine(a)
+    n = tracking.ingest(e, a.kind, Path(a.path), role=a.role)
+    print(f"ingested {n} events from {a.path} ({a.kind})")
+    return 0
+
+
+def cmd_summary(a):
+    from . import tracking
+    e = _engine(a)
+    s = tracking.finish_summary(e) if a.write else e.summary()
+    print(json.dumps(tracking.mask(s) if a.public else s, indent=1, default=str))
+    return 0
+
+
+def cmd_export(a):
+    from . import tracking
+    e = _engine(a)
+    db = Path(a.db) if a.db else e.p.build / "runs.sqlite"
+    n = tracking.export_sqlite(e.p.state_dir / "runs", db, public=a.public)
+    print(f"{n} runs written to {db}")
+    return 0
+
+
+def cmd_rules(a):
+    from . import rules
+    for p in rules.write(_project(a), Path(a.out) if a.out else None):
+        print(f"wrote {p}")
+    return 0
+
+
+def cmd_readability(a):
+    from .readability import report as rr
+    out = Path(a.out)
+    d = rr.run(Path(a.schematic), out, render=not a.no_render, tiles=a.tiles)
+    print(f"score {d['score']} / 100  " + ", ".join(f"{c} {s}" for c, s in d["categories"].items()))
+    print(f"report: {out / 'report.md'}")
+    return 0
+
+
+def cmd_doctor(a):
+    """Setup check without a project: the things that cost human inputs in the first run."""
+    ok = True
+    for tool in ("kicad-cli", "ngspice", "pdftoppm", "git"):
+        found = shutil.which(tool)
+        ok &= bool(found) or tool == "pdftoppm"
+        print(f"{'ok ' if found else 'MISSING'}  {tool}  {found or ''}")
+    free = shutil.disk_usage(Path.cwd()).free / 1e9
+    print(f"{'ok ' if free > 2 else 'LOW'}  free disk {free:.1f} GB (KiCad, 3D models and builds need a few GB)")
+    try:
+        t = Path.cwd() / ".agentic-pcb-write-test"
+        t.write_text("x")
+        t.unlink()
+        print("ok   current folder is writable")
+    except OSError as e:
+        ok = False
+        print(f"FAIL current folder not writable: {e} (agent sandbox settings?)")
+    return 0 if ok else 1
+
+
+def cmd_init(a):
+    from .config import Project, find_resource
+    from . import rules
+    root = Path(a.dir).resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    cfg = root / "agentic-pcb.yaml"
+    if cfg.exists() and not a.force:
+        print(f"{cfg} exists (use --force)")
+        return 1
+    prof = find_resource("profiles", a.profile)
+    cfg.write_text(f"# agentic-pcb project file\nprofile: {a.profile}\nvariant: {a.variant_name}\n"
+                   "python: .venv/bin/python\nbuild: build\npaths:\n  kicad_project: hardware/board.kicad_pro\n"
+                   "  schematic: hardware/board.kicad_sch\n  pcb: hardware/board.kicad_pcb\n  sim: sim\n")
+    spec = prof / "spec_template.md"
+    if spec.is_file() and not (root / "SPEC.md").exists():
+        shutil.copy(spec, root / "SPEC.md")
+    gi = root / ".gitignore"
+    if not gi.exists():
+        gi.write_text("build/\n.venv/\n*.kicad_prl\n*-backups/\nfp-info-cache\n__pycache__/\n")
+    (root / ".mcp.json").write_text(json.dumps({"mcpServers": {"agentic-pcb": {"command": "agentic-pcb",
+                                                                               "args": ["mcp"]}}}, indent=2) + "\n")
+    rules.write(Project.load(config=cfg))
+    print(f"initialised {root}: agentic-pcb.yaml, SPEC.md, AGENTS.md, CLAUDE.md, .mcp.json, .gitignore")
+    return 0
+
+
+def cmd_mcp(a):
+    from . import mcp_server
+    return mcp_server.main(a)
+
+
+def cmd_hook(a):
+    """Claude Code hooks: read the hook JSON on stdin, answer in the hook protocol."""
+    from . import guard, tracking
+    data = json.loads(sys.stdin.read() or "{}")
+    try:
+        e = _engine(a)
+    except FileNotFoundError:
+        return 0                                   # not an agentic-pcb project: stay out of the way
+    if a.event == "pretooluse":
+        tracking.tool_start(e, data)
+        if (e.state.data.get("run") or {}).get("id"):
+            ok_b, why_b = e.can_start_session()
+            if not ok_b:
+                print(json.dumps({"continue": False, "stopReason": why_b, "hookSpecificOutput": {
+                    "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": why_b}}))
+                return 0
+        ok, why = guard.pre_tool_use(e.p, data.get("tool_name", ""), data.get("tool_input", {}),
+                                     data.get("agent_type", ""))
+        if not ok:
+            e.rec.log("guard_block", tool=data.get("tool_name"), reason=why)
+            print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                                     "permissionDecisionReason": why}}))
+        return 0
+    if a.event == "posttooluse":
+        tracking.tool_end(e, data)
+        return 0
+    if a.event in ("stop", "subagent-stop"):
+        tracking.ingest_transcript_incremental(e, data)
+        if a.event == "stop":
+            allow, why = guard.stop(e.p)
+            if not allow:
+                print(json.dumps({"decision": "block", "reason": why}))
+        return 0
+    if a.event == "prompt":
+        text = data.get("prompt", "")
+        e.rec.log("human_input", kind=guard.classify_prompt(text), text=text, session=data.get("session_id"))
+        return 0
+    return 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="agentic-pcb", description=__doc__)
+    ap.add_argument("--version", action="version", version=__version__)
+    ap.add_argument("--config", help="project file (default: agentic-pcb.yaml in the current folder or above)")
+    ap.add_argument("--root", help="project root (default: from the project file)")
+    ap.add_argument("--variant", help="workflow variant (overrides the project file)")
+    ap.add_argument("--build", help="folder for generated files (default: from the project file)")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    def add(name, fn, help_):
+        p = sub.add_parser(name, help=help_)
+        p.set_defaults(fn=fn)
+        return p
+
+    add("status", cmd_status, "phases, attempts, cost")
+    add("ready", cmd_ready, "phases that can start now")
+    p = add("check", cmd_check, "run the gate checks of a phase")
+    p.add_argument("phase")
+    p.add_argument("--json", action="store_true")
+    p = add("done", cmd_done, "mark a phase done (re-runs the checks, needs VERDICT: PASS)")
+    p.add_argument("phase")
+    p = add("start", cmd_start, "start a run: toolchain gate, freeze spec and config, record the configuration")
+    p.add_argument("--offline", action="store_true", help="skip the latest-version lookups")
+    p = add("review", cmd_review, "start the independent reviewer as a fresh headless session (dry run by default)")
+    p.add_argument("phase")
+    p.add_argument("--role", default="reviewer")
+    p.add_argument("--execute", action="store_true", help="really start the agent (costs API usage)")
+    p = add("verdict", cmd_verdict, "read and record the verdict of reviews/<phase>.md")
+    p.add_argument("phase")
+    p = add("refreeze", cmd_refreeze, "accept a change to a frozen file (tightening only, or a person confirms)")
+    p.add_argument("file")
+    add("resume", cmd_resume, "resume a run that was paused by its budget")
+    add("budget", cmd_budget, "cost of this run and this month against the caps")
+    p = add("usage", cmd_usage, "record usage (claude -p JSON result or a usage block) in the cost ledger")
+    p.add_argument("--role", default="orchestrator")
+    p.add_argument("--model", default="")
+    p.add_argument("--source", default="manual")
+    p.add_argument("--file")
+    p = add("ingest", cmd_ingest, "import an agent's own session log or OpenTelemetry file into the run log")
+    p.add_argument("kind", choices=["claude", "codex", "gemini", "otel"])
+    p.add_argument("path")
+    p.add_argument("--role", default="orchestrator")
+    p = add("summary", cmd_summary, "run summary: times, human inputs, verdicts, cost per completed board")
+    p.add_argument("--write", action="store_true", help="also write build/runs/<run>/summary.json")
+    p.add_argument("--public", action="store_true", help="mask private paths and names")
+    p = add("export", cmd_export, "one SQLite file across all runs, for analysis")
+    p.add_argument("--db")
+    p.add_argument("--public", action="store_true", help="mask private paths, names and verbatim prompts")
+    p = add("rules", cmd_rules, "write AGENTS.md and CLAUDE.md from the core rules, profile and variant")
+    p.add_argument("--out")
+    p = add("readability", cmd_readability, "readability report for any .kicad_sch (no project needed)")
+    p.add_argument("schematic")
+    p.add_argument("--out", default="build/readability")
+    p.add_argument("--no-render", action="store_true")
+    p.add_argument("--tiles", type=int, default=2)
+    add("doctor", cmd_doctor, "check the local setup (tools, disk, write access)")
+    p = add("init", cmd_init, "create a project from a profile")
+    p.add_argument("dir", nargs="?", default=".")
+    p.add_argument("--profile", default="mixed-signal-audio")
+    p.add_argument("--variant-name", default="default")
+    p.add_argument("--force", action="store_true")
+    add("mcp", cmd_mcp, "serve the same functions over MCP (stdio)")
+    p = add("hook", cmd_hook, "agent hook entry point (Claude Code)")
+    p.add_argument("event", choices=["pretooluse", "posttooluse", "stop", "subagent-stop", "prompt"])
+    a = ap.parse_args(argv)
+    try:
+        return a.fn(a)
+    except (FileNotFoundError, KeyError, ValueError) as ex:
+        print(f"agentic-pcb: {ex}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
