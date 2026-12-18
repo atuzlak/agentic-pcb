@@ -163,6 +163,34 @@ other runs into one SQLite file. Details in [tracking.md](tracking.md).
 The same engine runs the benchmark: a fixed spec, a fixed tool set and budget, and the variant decides the
 agent and model per role. See [model_benchmark.md](model_benchmark.md) and `bench/`.
 
+## Redraw engine (schematic drawing)
+
+`src/agentic_pcb/redraw/` turns a circuit into a drawing: the circuit is decided first (netlist,
+values, footprints), the drawing is produced from it and can be produced again. It is used in two
+ways:
+
+- as a command: `agentic-pcb redraw <src.kicad_sch> <out_dir>` redraws an existing project into a
+  new folder and writes `<out_dir>/.redraw/redraw_report.md` (netlist comparison, ERC against the
+  source, readability before and after). Exit code 0 only if the circuit is the same and ERC shows
+  no new error;
+- in the gate of a schematic phase: variant `redraw` adds `netlist_equivalence` (reference
+  `reference/netlist.xml`), `erc_baseline` (reference `reference/erc.json`) and
+  `schematic_readability`. The agent may then edit the drawing freely; the gate holds it to the
+  agreed circuit. Both reference files are written by the command (`.redraw/source/`).
+
+| Module | Does |
+|---|---|
+| `kicad/netlist.py` | KiCad XML netlist (all components, also those kept off the board) |
+| `netlist_equivalence.py` | compares two netlists; net names may differ, nothing else |
+| `redraw/source.py`, `model.py` | circuit, blocks, notes and library symbols of a KiCad project |
+| `redraw/layout.py`, `draw.py` | placement of a block from its hubs outward, on the 50 mil grid |
+| `redraw/route.py` | connectivity, maze router, labels, wire clean-up, last check against shorts |
+| `redraw/engine.py`, `write.py` | blocks on a sheet, top sheet with sheet pins, KiCad files |
+| `redraw/proof.py` | the report; `checks/erc_baseline.py` and `checks/netlist_equivalence.py` are the gates |
+
+Results and limits: [milestone1_report.md](milestone1_report.md); why no existing tool:
+[schematic_engine_survey.md](schematic_engine_survey.md).
+
 ## What is our own code, and why
 
 | Part | Why no existing tool |
@@ -170,6 +198,7 @@ agent and model per role. See [model_benchmark.md](model_benchmark.md) and `benc
 | Gate engine, freeze, attempts | Agent products have hooks but no phase gates; copperhead keeps the loop inside one agent. The gates must hold for every agent and for the benchmark harness. |
 | Readability metrics | No KiCad readability linter exists; ERC covers only a few aspects, mostly off by default ([related_work.md](related_work.md)). |
 | KiCad reader | kiutils and kicad-sch-api do not support KiCad 10; KiCad 10 has no schematic API. Read-only and small; writing stays with KiCad and MCP servers. |
+| Redraw engine | schematizer is the only open tool that places and wires from a netlist; tried on bass-interface, its output is not readable enough and is in the KiCad 9 format ([schematic_engine_survey.md](schematic_engine_survey.md)). KiCad still judges the result (netlist, ERC). |
 | Budget and ledger | Agent products report cost per session, not across sessions, agents and a month; caps per provider are needed for the benchmark. |
 | Session-log ingestion | Each agent has its own format; OpenTelemetry covers part of it and is used where available. |
 

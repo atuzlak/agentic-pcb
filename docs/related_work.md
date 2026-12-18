@@ -27,7 +27,7 @@ KiCad 10 schematic that a human engineer can read and keep editing?*
 
 | Tool | What it does | Licence | Stars · last commit · release | KiCad 10 | Places graphics? | Fit |
 |---|---|---|---|---|---|---|
-| [SKiDL](https://github.com/devbisme/skidl) 3.0 + [schematizer](https://github.com/devbisme/schematizer) | Circuits as Python; `generate_schematic()` hands a netlist to schematizer, which places and routes hierarchical sheets with drafting rules | MIT | 1761 / 4 · 2026-11 / 2026-12 · 3.0.0 / 0.3.0 | yes (`kicad10` target; written file version unverified) | **yes, automatic** | **high, but young** |
+| [SKiDL](https://github.com/devbisme/skidl) 3.0 + [schematizer](https://github.com/devbisme/schematizer) | Circuits as Python; `generate_schematic()` hands a netlist to schematizer, which places and routes hierarchical sheets with drafting rules | MIT | 1761 / 4 · 2026-11 / 2026-12 · 3.0.0 / 0.3.0 | no: schematizer 0.3.0 writes file version 20250114 (KiCad 9), which KiCad 10 reads | **yes, automatic** | tried 2026-12-18: works, output not readable enough; SKiDL 3.0.0 needs `inspice` (GPL-3.0-or-later). See [schematic_engine_survey.md](schematic_engine_survey.md) |
 | [mixelpixx KiCAD-MCP-Server](https://github.com/mixelpixx/KiCAD-MCP-Server) | ~67 schematic tools (symbols, wires, labels, hierarchy, ERC, export) and tidy-up tools (`lint_offgrid`, `autoplace_schematic_fields`, `lint_schematic_cosmetic`, floating labels, orphan wires) | MIT | 3982 · 2026-12-16 · v2.10.0 | 9 and 10 | manual coordinates + tidy-up | medium–high |
 | [kicad-mcp-pro](https://github.com/oaslananka/kicad-mcp-pro) | Grid-snapped editing with overlap warnings, free-placement search, functional auto-placement, plan/apply/rollback, `sch_visual_qa` and PNG renders | AGPL-3.0 | 306 · 2026-12-17 · v4.32.1 | qualified on 10.0.7/10.0.8 | manual + functional grouping | medium–high |
 | [kicad-cli](https://docs.kicad.org/10.0/en/cli/cli.html) / [KiBot](https://github.com/INTI-CMNB/KiBot) / KiAuto | ERC/DRC, PDF/SVG renders, CI outputs | GPL / AGPL-3.0 / Apache-2.0 | – / 768 / 92 · 2026-12 · 10.0.9 / 1.9.1 / 2.3.10 | yes | no (render and check) | **high as the gate** |
@@ -76,8 +76,9 @@ in [model_benchmark.md](model_benchmark.md).
    the same outputs if the project later needs its output catalogue.
 2. **Edit with an MCP server** (mixelpixx first, as it is MIT and the most used; kicad-mcp-pro for its
    placement search and visual QA) so that the agent moves and tidies parts like a human would.
-3. **Try SKiDL + schematizer** for the first draft of each sheet, and declare the KiCad file the source after
-   the first tidy-up, because regeneration discards hand edits (schematizer RFC #316).
+3. **Draw with the redraw engine** (`agentic-pcb redraw`, own code since Milestone 1): schematizer was tried
+   and is kept as a comparison only ([schematic_engine_survey.md](schematic_engine_survey.md)). The KiCad file
+   is the source after the first tidy-up; the gate `netlist_equivalence` keeps it on the agreed circuit.
 4. **Use kicad-happy as a second, electrical reviewer** next to agentic-pcb's own reviewer.
 5. **Plan for KiCad 11**: once it is stable, live edits through the schematic IPC API replace text edits.
 
