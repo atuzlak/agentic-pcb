@@ -1,0 +1,1011 @@
+"""Placement of one sheet: deterministic, grown from the pins outward.
+
+The drawing rules it follows (the ETH PCB course rules the project works to):
+
+- every functional block of the sheet is laid out on its own and framed with its title and notes;
+- a block is drawn around its *hubs* (ICs, op-amp units, transistors, connectors): a hub stands
+  upright, and what is connected to a pin is drawn on that pin's side, so inputs end up left and
+  outputs right;
+- a net leaves a pin as a straight *trunk*. Parts that connect the net to a supply or to ground
+  hang from the trunk (ground down, supplies up), parts in series continue it, and where the
+  net divides, the branches are stacked below;
+- feedback parts (between an input and an output of the same hub) are drawn as loops over or
+  under the hub;
+- supplies and ground are power symbols at the pin; decoupling capacitors hang on the supply
+  pin of their IC;
+- what cannot be reached this way is left as a *pending* point: the router wires it if the way
+  is short, otherwise it gets a label. A net that leaves the sheet ends in a hierarchical label.
+
+Nothing here knows about a particular circuit. The geometry is integer grid units (50 mil).
+"""
+from __future__ import annotations
+
+import math
+from collections import defaultdict
+
+from .draw import Group, Label, NoConn, Pend, Pwr, Sym, FieldPos, label_rect
+from .model import CHAR, D, G, L, R, U, Block, Design, Net, Part, Pin, SheetModel, xform
+
+HUB_ORDER = {"U": 0, "IC": 0, "Q": 1, "T": 1, "D": 2, "RV": 3, "SW": 4, "S": 4, "K": 4, "J": 5, "P": 5, "X": 2, "Y": 2}
+NO_MIRROR = ("U", "IC")
+PIN_STYLE_MIN = 7             # hubs with at least this many signal pins on a side get labels at the pins
+
+
+def neg(d):
+    return (-d[0], -d[1])
+
+
+def perp(d):
+    return (0, 1) if d[0] else (1, 0)
+
+
+class UF:
+    def __init__(self):
+        self.p = {}
+
+    def find(self, a):
+        self.p.setdefault(a, a)
+        while self.p[a] is not a:
+            self.p[a] = self.p[self.p[a]]
+            a = self.p[a]
+        return a
+
+    def union(self, a, b):
+        ra, rb = self.find(a), self.find(b)
+        if ra is not rb:
+            self.p[ra] = rb
+
+
+class SheetLayout:
+    def __init__(self, design: Design, sheet: SheetModel, opts: dict | None = None):
+        self.design = design
+        self.sheet = sheet
+        self.opts = opts or {}
+        self.placed: set[Part] = set()
+        self.owned: set[tuple[Net, Block]] = set()
+        self.uf = UF()
+        self.decaps: dict[Pin, list[Part]] = defaultdict(list)
+        self.flags_done: set[str] = set()
+        self.feedback_of: dict[Part, Part] = {}
+        self.banks: dict[Part, list] = defaultdict(list)
+        self.detached: list[Group] = []
+        self.block: Block | None = None
+
+    # ------------------------------------------------------------------ classification
+    def is_hub(self, p: Part) -> bool:
+        return len(p.signal_nets()) >= 3 or len(p.connected_pins()) > 3 or p.prefix in ("U", "IC") \
+            or (p.prefix in ("J", "P", "SW", "RV") and len(p.pins) > 2)
+
+    def cross_sheet(self, net: Net) -> bool:
+        return len(net.sheets()) > 1
+
+    def label_kind(self, net: Net) -> str:
+        return "hier" if self.cross_sheet(net) else "local"
+
+    def local_pins(self, net: Net, block: Block) -> list[Pin]:
+        return [p for p in net.pins if p.part.block is block]
+
+    def can_mirror(self, p: Part) -> bool:
+        return p.prefix not in NO_MIRROR
+
+    def decoupling_of(self, p: Part) -> Net | None:
+        """A two-pin part between a supply and ground decouples that supply."""
+        if len(p.pins) != 2 or p.signal_nets() or len(p.rails()) != 2:
+            return None
+        sup = [n for n in p.rails() if n.rail.up or n.name.startswith("-")]
+        gnd = [n for n in p.rails() if not n.rail.up and not n.name.startswith("-")]
+        return sup[0] if len(sup) == 1 and len(gnd) == 1 else None
+
+    # ------------------------------------------------------------------ symbols and fields
+    def sym(self, g: Group, part: Part, x: int, y: int, rot: int, mirror: str, style: str) -> Sym:
+        s = Sym(part, x, y, rot, mirror)
+        g.syms.append(s)
+        bx0, by0, bx1, by1 = part.body(rot, mirror)
+        g.rect(x + bx0 - 0.2, y + by0 - 0.2, x + bx1 + 0.2, y + by1 + 0.2)
+        ref, val = part.ref if part.units_total <= 1 else part.name, part.value
+        vis = lambda n: n in part.lib_fields and not part.lib_fields[n][4]      # noqa: E731
+        if style == "v":                                   # two-pin part standing: text to the right
+            gx0, _, gx1, _ = self.graphics(part, rot, mirror)
+            tx = x + gx1 + 0.8
+            s.fields = [FieldPos("Reference", tx, y - 1.0, "l"), FieldPos("Value", tx, y + 1.0, "l")]
+        elif style == "h":                                 # two-pin part lying: reference above, value below
+            _, gy0, _, gy1 = self.graphics(part, rot, mirror)
+            s.fields = [FieldPos("Reference", x, y + gy0 - 1.3, "c"), FieldPos("Value", x, y + gy1 + 1.3, "c")]
+        else:                                              # hub: where the library puts them
+            for name in ("Reference", "Value"):
+                lx, ly, _, just, hidden = part.lib_fields.get(name, (0, 0, 0, (), False))
+                fx, fy = xform(lx, ly, rot, mirror)
+                j = "l" if "left" in just else "r" if "right" in just else "c"
+                if mirror == "y" or rot == 180:
+                    j = {"l": "r", "r": "l"}.get(j, j)
+                s.fields.append(FieldPos(name, x + fx / G, y + fy / G, j))
+            self.fix_hub_fields(g, s)
+        for f in s.fields:
+            text = ref if f.name == "Reference" else val
+            if vis(f.name):
+                g.text_rect(f.x, f.y, text, f.just)
+        return s
+
+    def graphics(self, part: Part, rot: int, mirror: str):
+        pts = [xform(x, y, rot, mirror) for x, y in part.body_mm] or [(0, 0)]
+        return (min(p[0] for p in pts) / G, min(p[1] for p in pts) / G,
+                max(p[0] for p in pts) / G, max(p[1] for p in pts) / G)
+
+    def fix_hub_fields(self, g: Group, s: Sym) -> None:
+        """Library positions assume nothing is wired above or below; move text off the pins."""
+        part = s.part
+        gx0, gy0, gx1, gy1 = self.graphics(part, s.rot, s.mirror)
+        exits = {p.exit(s.rot, s.mirror) for p in part.pins}
+        ref, val = s.fields
+        rtext = part.ref if part.units_total <= 1 else part.name
+        if U in exits and D in exits or s.rot not in (0,):
+            # pins on top and bottom: text beside the body, on the side without pins if there is one
+            side = 1 if R not in exits or L in exits and R in exits else -1
+            if L in exits and R not in exits:
+                side = 1
+            elif R in exits and L not in exits:
+                side = -1
+            tx = s.x + (gx1 + 0.8 if side > 0 else gx0 - 0.8)
+            ref.x, ref.y, ref.just = tx, s.y + gy0 + 0.2, "l" if side > 0 else "r"
+            val.x, val.y, val.just = tx, s.y + gy0 + 1.9, "l" if side > 0 else "r"
+            if L in exits and R in exits:          # pins all round: above the top left corner
+                top_pins = [p.at(s.rot, s.mirror)[0] for p in part.pins if p.exit(s.rot, s.mirror) == U]
+                x0 = s.x + gx0
+                if top_pins and min(top_pins) <= gx0 + len(rtext) * CHAR:
+                    x0 = s.x + gx0 - 0.5
+                    ref.x, ref.y, ref.just = x0, s.y + gy0 - 2.6, "r"
+                    val.x, val.y, val.just = x0, s.y + gy0 - 1.0, "r"
+                else:
+                    ref.x, ref.y, ref.just = x0, s.y + gy0 - 2.6, "l"
+                    val.x, val.y, val.just = x0, s.y + gy0 - 1.0, "l"
+        elif U in exits and ref.y < s.y + gy0 and abs(ref.x - s.x) < 3:
+            ref.x, ref.y, ref.just = s.x + gx1 + 0.8, s.y + gy0 + 0.2, "l"
+        elif D in exits and val.y > s.y + gy1 and abs(val.x - s.x) < 3:
+            val.x, val.y, val.just = s.x + gx1 + 0.8, s.y + gy1 - 0.2, "l"
+
+    def orient(self, part: Part, want: dict, rotate: bool = True, mirror: bool = True):
+        """The orientation in which each pin of ``want`` leaves the body in the given direction."""
+        best = None
+        for m in ("", "y") if mirror else ("",):
+            for r in (0, 90, 180, 270) if rotate else (0,):
+                if all(p.exit(r, m) == d for p, d in want.items()):
+                    cost = (m != "") * 2 + (r != 0)
+                    if best is None or cost < best[0]:
+                        best = (cost, r, m)
+        return (best[1], best[2]) if best else None
+
+    # ------------------------------------------------------------------ small pieces
+    def rail(self, g: Group, x: int, y: int, d, net: Net) -> None:
+        """Power symbol for a pin at (x, y) whose wire leaves in direction d."""
+        up = net.rail.up
+        want = U if up else D
+        if d == want:
+            px, py = x, y
+        elif d[0]:                                   # sideways: a short wire, then the symbol
+            px, py = x + 2 * d[0], y
+            g.wire(x, y, px, py, net)
+        else:                                        # the wrong way round: out, across, then the symbol
+            px, py = x + 2, y + d[1]
+            g.wire(x, y, x, py, net)
+            g.wire(x, py, px, py, net)
+        self.power(g, px, py, net)
+
+    def power(self, g: Group, x: int, y: int, net: Net, flag: bool = False) -> None:
+        g.pwrs.append(Pwr(net, x, y, flag))
+        up = True if flag else net.rail.up
+        w = max(2.6, len("PWR_FLAG" if flag else net.rail.value) * CHAR)
+        if up:
+            g.rect(x - w / 2, y - 4.3, x + w / 2, y)
+        else:
+            g.rect(x - w / 2, y, x + w / 2, y + 4.3)
+
+    def pend(self, g: Group, x: int, y: int, d, net: Net, key, reserve: bool = True) -> Pend:
+        p = Pend(net, x, y, d, key, block=self.block)
+        if reserve:
+            r = label_rect(x + 2 * d[0], y + 2 * d[1], d, net.short, self.label_kind(net))
+            r = [min(r[0], x - 0.4), min(r[1], y - 0.4), max(r[2], x + 0.4), max(r[3], y + 0.4)]
+            p.rect = r
+            g.rects.append(r)
+        g.pends.append(p)
+        return p
+
+    def flag_here(self, net: Net) -> bool:
+        if net.name in self.sheet.flags and net.name not in self.flags_done:
+            self.flags_done.add(net.name)
+            return True
+        return False
+
+    # ------------------------------------------------------------------ what is on a net
+    def elements(self, net: Net, pin: Pin | None, block: Block, d):
+        """Unplaced parts of the block on this net: (hangers, series, hubs)."""
+        hang, series, hubs = [], [], []
+        seen = set()
+        for q in self.local_pins(net, block):
+            p = q.part
+            if p in self.placed or p in seen or (pin is not None and p is pin.part):
+                continue
+            seen.add(p)
+            sig = p.signal_nets()
+            if self.is_hub(p):
+                hubs.append(q)
+            elif len(sig) == 1:
+                hang.append(q)
+            elif len(sig) == 2:
+                series.append(q)
+            else:
+                hubs.append(q)
+        key = lambda q: (q.part.order,)                    # noqa: E731
+        return sorted(hang, key=key), sorted(series, key=key), sorted(hubs, key=key)
+
+    def other_net(self, part: Part, net: Net) -> Net | None:
+        for n in part.signal_nets():
+            if n is not net:
+                return n
+        return None
+
+    def other_pin(self, part: Part, pin: Pin) -> Pin | None:
+        cands = [q for q in part.pins if q is not pin and q.net is not pin.net and q.net is not None]
+        sig = [q for q in cands if q.net.rail is None]
+        return (sig or cands or [None])[0]
+
+    def complete_here(self, net: Net, block: Block, parts: set) -> bool:
+        return all(q.part in parts for q in net.pins)
+
+    # ------------------------------------------------------------------ hangers
+    def hanger(self, q: Pin, block: Block) -> tuple[Group, bool]:
+        """A part that hangs from a trunk by pin q. Entry (0, 0) is the tap on the trunk."""
+        part = q.part
+        self.placed.add(part)
+        g = Group()
+        rails = [p.net for p in part.pins if p is not q and p.net is not None and p.net.rail is not None]
+        up = bool(rails) and all(n.rail.up for n in rails)
+        hang = U if up else D
+        o = None
+        two = [p for p in part.pins if p is not q]
+        if len(part.pins) == 2:
+            o = self.orient(part, {q: neg(hang), two[0]: hang})
+        if o is None:
+            o = self.orient(part, {q: neg(hang)}, mirror=self.can_mirror(part))
+        if o is None:                                   # pin cannot point at the trunk: reach it with a pending stub
+            o = (0, "")
+        rot, mir = o
+        ax, ay = q.at(rot, mir)
+        ex = q.exit(rot, mir)
+        if ex == neg(hang):
+            sx_, sy_ = -ax, hang[1] * 1 - ay
+            g.wire(0, 0, 0, hang[1], q.net)
+            s = self.sym(g, part, sx_, sy_, rot, mir, "v" if len(part.pins) <= 2 else "hub")
+        else:
+            bx0, by0, bx1, by1 = part.body(rot, mir)
+            sy_ = math.ceil(4 - by0) if not up else math.floor(-4 - by1)
+            s = self.sym(g, part, 0, sy_, rot, mir, "hub")
+            px, py = s.pin_at(q)
+            self.pend(g, px, py, ex, q.net, q)
+            self.pend(g, 0, 0, hang, q.net, ("tap", q), reserve=False)
+        for p in part.pins:
+            if p is q:
+                continue
+            px, py = s.pin_at(p)
+            d = s.pin_exit(p)
+            if p.net is None:
+                if p.nc:
+                    g.ncs.append(NoConn(px, py))
+            elif p.net.rail is not None:
+                self.rail(g, px, py, d, p.net)
+            elif p.net is q.net:
+                self.pend(g, px, py, d, p.net, p)
+                if ex == neg(hang):
+                    self.uf.union(p, p)
+            else:
+                sub = self.pin_group(p, d, block)
+                if sub is not None:
+                    self.attach(g, sub, px, py, d, net=p.net)
+        if ex == neg(hang):
+            self.uf.union(q, q)
+        return g, up
+
+    # ------------------------------------------------------------------ series parts
+    def series(self, q: Pin, d, block: Block) -> Group | None:
+        """A part continuing a trunk in direction d, entered by pin q at (0, 0)."""
+        part = q.part
+        o_pin = self.other_pin(part, q)
+        if o_pin is None:
+            return None
+        o = self.orient(part, {q: neg(d), o_pin: d}, mirror=self.can_mirror(part))
+        if o is None:
+            o = self.orient(part, {q: neg(d)}, mirror=self.can_mirror(part))
+        if o is None:
+            return None
+        self.placed.add(part)
+        rot, mir = o
+        g = Group()
+        ax, ay = q.at(rot, mir)
+        style = ("h" if d[0] else "v") if len(part.pins) == 2 else "hub"
+        s = self.sym(g, part, -ax, -ay, rot, mir, style)
+        for p in part.pins:
+            if p is q:
+                continue
+            px, py = s.pin_at(p)
+            pd = s.pin_exit(p)
+            if p.net is None:
+                if p.nc:
+                    g.ncs.append(NoConn(px, py))
+            elif p.net.rail is not None:
+                self.rail(g, px, py, pd, p.net)
+            elif p.net is q.net:
+                self.pend(g, px, py, pd, p.net, p)
+            else:
+                sub = self.pin_group(p, pd, block)
+                if sub is not None:
+                    self.attach(g, sub, px, py, pd, slide=False, net=p.net)
+        return g
+
+    # ------------------------------------------------------------------ nets leaving a pin
+    def pin_group(self, pin: Pin, d, block: Block, start: int = 0) -> Group | None:
+        """Everything drawn for one pin: flag, power symbol, trunk or pending point."""
+        net = pin.net
+        g = Group()
+        if net is None:
+            if pin.nc:
+                g.ncs.append(NoConn(0, 0))
+                g.rect(-0.6, -0.6, 0.6, 0.6)
+                return g
+            return None
+        if net.rail is not None:
+            return self.rail_trunk(pin, d, block)
+        if (net, block) in self.owned:
+            if start:
+                g.wire(0, 0, start * d[0], start * d[1], net)
+            self.pend(g, start * d[0], start * d[1], d, net, pin)
+            return g
+        hang, series, hubs = self.elements(net, pin, block, d)
+        if not hang and not series and not hubs and not (pin.net.name in self.sheet.flags
+                                                         and pin.net.name not in self.flags_done):
+            others = [q for q in net.pins if q is not pin]
+            if not others:
+                return None
+            if start:
+                g.wire(0, 0, start * d[0], start * d[1], net)
+            self.pend(g, start * d[0], start * d[1], d, net, pin)
+            return g
+        self.owned.add((net, block))
+        return self.trunk(net, pin, d, block, start)
+
+    def follow(self, q: Pin, net: Net, origin: Part | None, d) -> bool:
+        """May the trunk of ``net`` continue through the series part of pin q?"""
+        other = self.other_net(q.part, net)
+        if other is None:
+            return True
+        if (other, q.part.block) in self.owned:
+            return False
+        if origin is not None and d == L:
+            # growing towards the sources: do not pull in what hangs on the hub's own outputs
+            outs = {p.net for p in origin.pins if p.net is not None and p.exit(0, "") == R}
+            if other in outs:
+                return False
+        return True
+
+    def trunk(self, net: Net, pin: Pin | None, d, block: Block, start: int = 0) -> Group:
+        """The net drawn from (0, 0) in direction d: name, hanging parts, then what continues it."""
+        if d[1]:
+            return self.trunk_vertical(net, pin, d, block, start)
+        g = Group()
+        s = d[0]
+        hang, series, hubs = self.elements(net, pin, block, d)
+        origin = pin.part if pin is not None and self.is_hub(pin.part) else None
+        series = [q for q in series if self.follow(q, net, origin, d)]
+        cross = self.cross_sheet(net)
+        cur = max(1, start)
+
+        if not cross and self.opts.get("net_names", True) and not net.name.startswith("Net-("):
+            w = math.ceil(len(net.short) * CHAR) + 1
+            lx = cur if s > 0 else cur + w
+            g.labels.append(Label(net, s * lx, 0, R, "local", tag=True))
+            g.rect(min(s * cur, s * (cur + w)), -1.7, max(s * cur, s * (cur + w)), -0.2)
+            cur += w + 1
+        if self.flag_here(net):
+            self.power(g, s * (cur + 1), 0, net, flag=True)
+            cur += 4
+        last = cur - 1 if cur > 1 else 0
+        # hanging parts
+        for q in hang:
+            if q.part in self.placed:
+                continue
+            h, up = self.hanger(q, block)
+            b = h.bbox()
+            x = cur + (-b[0] if s > 0 else b[2])
+            x = math.ceil(x)
+            h.shift(s * x, 0)
+            g.add(h)
+            cur = x + math.ceil(b[2] if s > 0 else -b[0]) + 1
+            last = x
+            self.uf.union(q, pin if pin is not None else ("trunk", net, block))
+        # what continues the net
+        conts: list[Group] = []
+        for q in series:
+            if q.part in self.placed:
+                continue
+            sub = self.series(q, d, block)
+            if sub is not None:
+                conts.append(sub)
+                self.uf.union(q, pin if pin is not None else ("trunk", net, block))
+        for q in hubs:
+            if q.part in self.placed or q.part is (pin.part if pin else None):
+                continue
+            if PIN_STYLE_MIN <= sum(1 for p in q.part.pins if p.net is not None and p.net.rail is None):
+                continue                                  # big hubs are anchors of their own
+            sub = self.hub(q.part, q, d)
+            if sub is not None:
+                conts.append(sub)
+                self.uf.union(q, pin if pin is not None else ("trunk", net, block))
+        me = pin if pin is not None else ("trunk", net, block)
+        root = self.uf.find(me)
+        complete = all(self.uf.find(q) is root for q in net.pins)
+        port = None
+        if cross or (not complete and not any(l.net is net for l in g.labels)):
+            port = Group()
+            port.wire(0, 0, 2 * s, 0, net)
+            port.labels.append(Label(net, 2 * s, 0, d, self.label_kind(net)))
+            port.rects.append(label_rect(2 * s, 0, d, net.short, self.label_kind(net)))
+        main = port if port is not None else (conts.pop(0) if conts else None)
+        rows = conts
+        end = last
+        riser = cur
+        left_of = lambda grp: math.ceil(-grp.bbox()[0] if s > 0 else grp.bbox()[2])      # noqa: E731
+        if main is not None:
+            x = max(cur - 1, last, start, 1)
+            if rows:
+                x = riser + max(2, left_of(main) + 1)
+            while g.hits(main, s * x, 0, at=(s * x, 0)):
+                x += 1
+            main.shift(s * x, 0)
+            g.add(main)
+            end = x
+        if rows:
+            y, bottom = 4, 0
+            for sub in rows:
+                lead = max(2, left_of(sub) + 1)
+                row = Group()
+                row.wire(0, 0, s * lead, 0, net)
+                sub.shift(s * lead, 0)
+                row.add(sub)
+                while g.hits(row, s * riser, y, at=(s * riser, y)):
+                    y += 1
+                row.shift(s * riser, y)
+                g.add(row)
+                bottom = y
+                y = math.ceil(row.bbox()[3]) + 2
+            g.wire(s * riser, 0, s * riser, bottom, net)
+            end = max(end, riser)
+        if end > 0:
+            g.wire(0, 0, s * end, 0, net)
+        return g
+
+    def trunk_vertical(self, net: Net, pin: Pin | None, d, block: Block, start: int = 0) -> Group:
+        hang, series, hubs = self.elements(net, pin, block, d)
+        g = Group()
+        # a single two-pin part straight on the pin: resistor to a rail, LED in a collector, ...
+        if not hubs and len(hang) + len(series) == 1 and not self.cross_sheet(net) and pin is not None:
+            q = (hang + series)[0]
+            if len(q.part.pins) == 2:
+                o = self.other_pin(q.part, q)
+                sub = self.series(q, d, block) if o is not None else None
+                if sub is None:
+                    other = [p for p in q.part.pins if p is not q][0]
+                    o2 = self.orient(q.part, {q: neg(d), other: d})
+                    if o2 is not None:
+                        self.placed.add(q.part)
+                        sub = Group()
+                        ax, ay = q.at(*o2)
+                        sy_ = self.sym(sub, q.part, -ax, -ay, o2[0], o2[1], "v")
+                        px, py = sy_.pin_at(other)
+                        if other.net is None:
+                            if other.nc:
+                                sub.ncs.append(NoConn(px, py))
+                        elif other.net.rail is not None:
+                            self.rail(sub, px, py, d, other.net)
+                if sub is not None:
+                    self.uf.union(q, pin)
+                    w = math.ceil(len(net.short) * CHAR) + 1 if self.opts.get("net_names", True) else 0
+                    n = max(2, start)
+                    if w:
+                        n = max(n, 3)
+                        ly = (n - 1) * d[1]
+                        g.labels.append(Label(net, 0, ly if d[1] < 0 else ly, R, "local", tag=True))
+                        g.rect(0.2, ly - 1.7, w + 0.2, ly - 0.2)
+                    g.wire(0, 0, 0, n * d[1], net)
+                    sub.shift(0, n * d[1])
+                    g.add(sub)
+                    return g
+        # otherwise: a short stub, then a horizontal trunk to the right
+        n = max(2, start)
+        sub = self.trunk(net, pin, R, block)
+        ext = n
+        probe = Group()
+        probe.rects = []
+        g.wire(0, 0, 0, ext * d[1], net)
+        sub.shift(0, ext * d[1])
+        g.add(sub)
+        return g
+
+    # ------------------------------------------------------------------ supplies
+    def rail_trunk(self, pin: Pin, d, block: Block) -> Group:
+        net = pin.net
+        g = Group()
+        caps = [c for c in self.decaps.get(pin, []) if c not in self.placed]
+        if d[1]:
+            if caps:
+                self.banks[pin.part].append((net, caps))
+                for c in caps:
+                    self.placed.add(c)
+            self.rail(g, 0, 0, d, net)
+            return g
+        flag = self.flag_here(net)
+        if not caps and not flag:
+            self.rail(g, 0, 0, d, net)
+            return g
+        ox, oy, s = 0, 0, d[0]
+        cur = 1
+        if flag:
+            self.power(g, ox + s * 2, oy, net, flag=True)
+            cur = 5
+        for c in caps:
+            q = next(p for p in c.pins if p.net is net)
+            h, _ = self.hanger(q, block)
+            b = h.bbox()
+            x = math.ceil(cur + (-b[0] if s > 0 else b[2]))
+            h.shift(ox + s * x, oy)
+            g.add(h)
+            cur = x + math.ceil(b[2] if s > 0 else -b[0]) + 1
+        end = cur + 1
+        g.wire(ox, oy, ox + s * end, oy, net)
+        self.power(g, ox + s * end, oy, net)
+        return g
+
+    # ------------------------------------------------------------------ hubs
+    def feedback_parts(self, part: Part) -> list[tuple[Part, Pin, Pin]]:
+        """Two-pin parts between an input-side and an output-side net of the hub."""
+        ins = {p.net: p for p in part.pins if p.net is not None and p.net.rail is None and p.exit(0, "") == L}
+        outs = {p.net: p for p in part.pins if p.net is not None and p.net.rail is None and p.exit(0, "") == R}
+        res = []
+        if not ins or not outs:
+            return res
+        seen = set()
+        for n_in, p_in in ins.items():
+            for q in self.local_pins(n_in, part.block):
+                c = q.part
+                if c in self.placed or c in seen or c is part or len(c.pins) != 2 or self.is_hub(c):
+                    continue
+                o = self.other_net(c, n_in)
+                if o in outs and n_in not in outs:
+                    seen.add(c)
+                    res.append((c, p_in, outs[o]))
+        return sorted(res, key=lambda t: t[0].order)
+
+    def hub(self, part: Part, entry: Pin | None = None, d_in=None) -> Group | None:
+        """A hub with everything grown from its pins. With ``entry``, pin entry sits at (0, 0)
+        facing the trunk that arrives in direction d_in."""
+        rot, mir = 0, ""
+        if entry is not None:
+            want = neg(d_in)
+            if entry.exit(0, "") != want:
+                if self.can_mirror(part) and entry.exit(0, "y") == want:
+                    mir = "y"
+                elif self.can_mirror(part) and not self.is_ic(part):
+                    o = self.orient(part, {entry: want})
+                    if o is None:
+                        return None
+                    rot, mir = o
+                else:
+                    return None
+        elif self.can_mirror(part) and part.prefix in ("J", "P") and self.connector_faces_left(part):
+            mir = "y"
+        self.placed.add(part)
+        g = Group()
+        s = self.sym(g, part, 0, 0, rot, mir, "hub")
+        block = part.block
+        nsig = sum(1 for p in part.pins if p.net is not None and p.net.rail is None)
+        pin_style = nsig >= PIN_STYLE_MIN
+
+        fb = [] if (rot, mir) != (0, "") else self.feedback_parts(part)
+        loops: dict[tuple[Pin, Pin], list[Part]] = defaultdict(list)
+        for c, p_in, p_out in fb:
+            loops[(p_in, p_out)].append(c)
+            self.placed.add(c)
+        # a pin wired straight to the output on the other side is a loop without parts (a follower)
+        for p in part.pins:
+            if (rot, mir) == (0, "") and p.net is not None and p.net.rail is None and p.exit(0, "") == L:
+                for o in part.pins:
+                    if o is not p and o.net is p.net and o.exit(0, "") == R and (p, o) not in loops:
+                        loops[(p, o)] = []
+        taps: dict[Pin, int] = defaultdict(int)
+        gx0, gy0, gx1, gy1 = part.body(rot, mir)
+        rows_up = rows_dn = 0
+        loop_wires = []
+        for (p_in, p_out), parts in sorted(loops.items(), key=lambda kv: kv[0][0].at(0, "")[1]):
+            ix, iy = s.pin_at(p_in)
+            ox, oy = s.pin_at(p_out)
+            below = iy > 0 or (iy == 0 and rows_up > rows_dn)
+            for c in parts or [None]:
+                k_in, k_out = taps[p_in], taps[p_out]
+                taps[p_in] += 1
+                taps[p_out] += 1
+                tx_in, tx_out = ix - 1 - 2 * k_in, ox + 1 + 2 * k_out
+                if below:
+                    ry = math.ceil(gy1) + 3 + 4 * rows_dn
+                    rows_dn += 1
+                else:
+                    ry = math.floor(gy0) - 3 - 4 * rows_up
+                    rows_up += 1
+                if c is None:
+                    g.wire(tx_in, iy, tx_in, ry, p_in.net)
+                    g.wire(tx_in, ry, tx_out, ry, p_in.net)
+                    g.wire(tx_out, ry, tx_out, oy, p_in.net)
+                    self.uf.union(p_in, p_out)
+                    continue
+                a = next(q for q in c.pins if q.net is p_in.net)
+                b = next(q for q in c.pins if q is not a)
+                o = self.orient(c, {a: L, b: R}) or (90, "")
+                cs = Sym(c, 0, 0, o[0], o[1])
+                ax, _ = a.at(*o)
+                bx, _ = b.at(*o)
+                cx = round((ix + ox) / 2 - (ax + bx) / 2)
+                sub = Group()
+                cs = self.sym(sub, c, cx, ry, o[0], o[1], "h")
+                g.add(sub)
+                pa, pb = cs.pin_at(a), cs.pin_at(b)
+                g.wire(tx_in, iy, tx_in, ry, p_in.net)
+                g.wire(tx_in, ry, pa[0], ry, p_in.net)
+                g.wire(pb[0], ry, tx_out, ry, p_out.net)
+                g.wire(tx_out, ry, tx_out, oy, p_out.net)
+                self.uf.union(a, p_in)
+                self.uf.union(b, p_out)
+        # the pins, side by side
+        by_side = defaultdict(list)
+        for p in part.pins:
+            by_side[s.pin_exit(p)].append(p)
+        for d in (L, R, U, D):
+            pins = sorted(by_side.get(d, []), key=lambda p: (s.pin_at(p)[1], s.pin_at(p)[0]))
+            if d in (L, R):
+                # the lowest pin first: what hangs from it has free room below
+                pins = sorted(pins, key=lambda p: -s.pin_at(p)[1])
+            buses = self.rail_buses(s, pins, d) if len(pins) > 1 else {}
+            many = len([p for p in pins if p.net is not None]) > 1
+            for p in pins:
+                px, py = s.pin_at(p)
+                if p is entry:
+                    continue
+                if p in buses:
+                    if buses[p] is not None:                 # joined pins: the group belongs exactly here
+                        g.add(buses[p].shift(px, py))
+                    continue
+                start = 2 * taps[p] + (1 if taps[p] else 0)
+                if p.net is not None and p.net.rail is None and (pin_style or self.pin_label_only(p, block)):
+                    self.pend(g, px, py, d, p.net, p)
+                    continue
+                else:
+                    if many and d in (L, R) and not start:
+                        start = 2
+                    sub = self.pin_group(p, d, block, start)
+                if sub is None:
+                    continue
+                self.attach(g, sub, px, py, d, slide=d in (L, R), net=p.net)
+        for net, caps in self.banks.pop(part, []):
+            row = self.cap_row(net, caps, block)
+            b, rb = g.bbox(), row.bbox()
+            row.shift(math.floor(s.x + gx0 - rb[0]), math.ceil(b[3] - rb[1]) + 2)
+            g.add(row)
+        if entry is not None:
+            ex, ey = s.pin_at(entry)
+            g.shift(-ex, -ey)
+        return g
+
+    def cap_row(self, net: Net, caps: list[Part], block: Block) -> Group:
+        """Capacitors of one supply in a row: supply symbol, a line, the capacitors hanging from it."""
+        g = Group()
+        cur = 2
+        for c in caps:
+            self.placed.discard(c)
+            q = next(pp for pp in c.pins if pp.net is net)
+            h, _ = self.hanger(q, block)
+            b = h.bbox()
+            x = math.ceil(cur - b[0])
+            h.shift(x, 0)
+            g.add(h)
+            cur = x + math.ceil(b[2]) + 1
+        g.wire(0, 0, cur - 1, 0, net)
+        if net.rail.up:
+            self.power(g, 0, 0, net)
+        else:
+            g.wire(0, 0, 0, 1, net)
+            self.power(g, 0, 1, net)
+        return g
+
+    def is_ic(self, part: Part) -> bool:
+        return part.prefix in NO_MIRROR or len(part.pins) > 6
+
+    def connector_faces_left(self, part: Part) -> bool:
+        """A connector that is driven from the sheet (an output) is drawn on the right, pins to the left."""
+        exits = [p.exit(0, "") for p in part.pins if p.net is not None and p.net.rail is None]
+        if not exits or any(e != R for e in exits):
+            return False
+        # pins on the right by default: keep (input on the left) unless the nets come from an output pin
+        for p in part.pins:
+            if p.net is None or p.net.rail is not None:
+                continue
+            for q in p.net.pins:
+                if q.part is not part and q.etype in ("output",) and q.part.block is part.block:
+                    return True
+        return False
+
+    def pin_label_only(self, p: Pin, block: Block) -> bool:
+        return False
+
+    def rail_buses(self, s: Sym, pins: list[Pin], d) -> dict:
+        """Neighbouring pins on the same rail share one power symbol (and its decoupling)."""
+        out: dict = {}
+        run: list[Pin] = []
+
+        def flush():
+            if len(run) >= 2:
+                net = run[0].net
+                g = Group()
+                p0 = s.pin_at(run[0])
+                pts = [s.pin_at(p) for p in run]
+                o = 2
+                if d[0]:
+                    ys = [y - p0[1] for _, y in pts]
+                    for y in ys:
+                        g.wire(0, y, o * d[0], y, net)
+                    g.wire(o * d[0], min(ys), o * d[0], max(ys), net)
+                    tip = (o * d[0], min(ys) if net.rail.up else max(ys))
+                    caps = [c for p in run for c in self.decaps.get(p, []) if c not in self.placed]
+                    if caps:
+                        cur = 1
+                        for c in caps:
+                            q = next(pp for pp in c.pins if pp.net is net)
+                            h, _ = self.hanger(q, s.part.block)
+                            b = h.bbox()
+                            x = math.ceil(cur + (-b[0] if d[0] > 0 else b[2]))
+                            h.shift(tip[0] + d[0] * x, tip[1])
+                            g.add(h)
+                            cur = x + math.ceil(b[2] if d[0] > 0 else -b[0]) + 1
+                        g.wire(tip[0], tip[1], tip[0] + d[0] * (cur + 1), tip[1], net)
+                        self.power(g, tip[0] + d[0] * (cur + 1), tip[1], net)
+                    else:
+                        self.rail(g, tip[0], tip[1], U if net.rail.up else D, net)
+                else:
+                    xs = [x - p0[0] for x, _ in pts]
+                    for x in xs:
+                        g.wire(x, 0, x, o * d[1], net)
+                    g.wire(min(xs), o * d[1], max(xs), o * d[1], net)
+                    caps = [c for p in run for c in self.decaps.get(p, []) if c not in self.placed]
+                    if caps:
+                        self.banks[s.part].append((net, caps))
+                        for c in caps:
+                            self.placed.add(c)
+                    want = U if net.rail.up else D
+                    if want != d:
+                        g.wire(max(xs), o * d[1], max(xs) + 2, o * d[1], net)
+                        self.power(g, max(xs) + 2, o * d[1], net)
+                    else:
+                        self.power(g, xs[len(xs) // 2] if len(xs) % 2 else xs[0], o * d[1], net)
+                out[run[0]] = g
+                for p in run[1:]:
+                    out[p] = None
+            run.clear()
+
+        prev = None
+        for p in sorted(pins, key=lambda p: s.pin_at(p)):
+            pos = s.pin_at(p)
+            ok = p.net is not None and p.net.rail is not None
+            adj = prev is not None and abs(pos[0] - prev[0]) + abs(pos[1] - prev[1]) <= 2
+            if ok and run and run[0].net is p.net and adj:
+                run.append(p)
+            else:
+                flush()
+                if ok:
+                    run.append(p)
+            prev = pos
+        flush()
+        return out
+
+    # ------------------------------------------------------------------ putting groups together
+    def attach(self, g: Group, sub: Group, px: int, py: int, d, slide: bool = True, net: Net | None = None) -> None:
+        """Join ``sub`` (entry at its origin) to the point (px, py) of g, in direction d."""
+        if not sub.rects and not sub.pends:
+            sub.shift(px, py)
+            g.add(sub)
+            return
+        if net is None:
+            net = sub.wires[0].net if sub.wires else (sub.pends[0].net if sub.pends else None)
+        q = perp(d)
+        best = None
+        slides = [0]
+        if slide:
+            for k in range(1, 40):
+                slides += [k, -k]
+        for sl in slides:
+            base = 0 if sl == 0 else 2
+            for ext in range(base, base + 40):
+                dx = px + ext * d[0] + sl * q[0]
+                dy = py + ext * d[1] + sl * q[1]
+                if not sl and ext:
+                    lead = Group()
+                    lead.wire(px, py, dx, dy, net)
+                    if g.hits(lead, 0, 0, at=(px, py)):
+                        break                      # something stands in the way: straight on is closed
+                if not g.hits(sub, dx, dy, at=(px, py)):
+                    if sl:
+                        elbow = Group()
+                        self._elbow(elbow, px, py, d, ext, sl, net)
+                        if g.hits(elbow, 0, 0, at=(px, py)) or sub.hits(elbow, -dx, -dy, at=(0, 0)):
+                            continue
+                    cost = ext + 3 * abs(sl) + (4 if sl else 0)
+                    if best is None or cost < best[0]:
+                        best = (cost, ext, sl)
+                    break
+            if best is not None and abs(sl) * 3 > best[0]:
+                break
+        if best is None:
+            if net is None or net.rail is not None:
+                sub.shift(px, py)
+                g.add(sub)
+                return
+            self.pend(g, px, py, d, net, ("pin", px, py, id(g)))
+            self.pend(sub, 0, 0, neg(d), net, ("detached", id(sub)))
+            self.detached.append(sub)
+            return
+        _, ext, sl = best
+        dx = px + ext * d[0] + sl * q[0]
+        dy = py + ext * d[1] + sl * q[1]
+        if sl:
+            self._elbow(g, px, py, d, ext, sl, net)
+        elif ext:
+            g.wire(px, py, dx, dy, net)
+        sub.shift(dx, dy)
+        g.add(sub)
+
+    def _elbow(self, g: Group, px, py, d, ext, sl, net) -> None:
+        q = perp(d)
+        c = 1
+        ax, ay = px + c * d[0], py + c * d[1]
+        bx, by = ax + sl * q[0], ay + sl * q[1]
+        ex, ey = px + ext * d[0] + sl * q[0], py + ext * d[1] + sl * q[1]
+        g.wire(px, py, ax, ay, net)
+        g.wire(ax, ay, bx, by, net)
+        g.wire(bx, by, ex, ey, net)
+
+    # ------------------------------------------------------------------ a block
+    def assign_decaps(self, block: Block) -> None:
+        caps = defaultdict(list)
+        for p in block.parts:
+            n = self.decoupling_of(p)
+            if n is not None:
+                caps[n].append(p)
+        for net, cs in caps.items():
+            pins = [q for q in net.pins if q.part.block is block and self.is_hub(q.part) and q.part not in cs]
+            pins.sort(key=lambda q: (q.etype != "power_in", q.part.order, q.number))
+            if not pins:
+                continue
+            for i, c in enumerate(sorted(cs, key=lambda c: c.order)):
+                self.decaps[pins[i % len(pins)]].append(c)
+
+    def layout_block(self, block: Block) -> list[Group]:
+        self.block = block
+        self.assign_decaps(block)
+        reserved = {c for cs in self.decaps.values() for c in cs}
+        trees: list[Group] = []
+        hubs = sorted((p for p in block.parts if self.is_hub(p)),
+                      key=lambda p: (HUB_ORDER.get(p.prefix, 6), len(p.signal_nets()) == 0, p.order))
+        for h in hubs:
+            if h in self.placed:
+                continue
+            t = self.hub(h)
+            if t is not None:
+                trees.append(t)
+        # parts no hub reached: floating networks, drawn from left to right
+        rest = [p for p in sorted(block.parts, key=lambda p: p.order) if p not in self.placed and p not in reserved]
+        for p in rest:
+            if p in self.placed or not p.signal_nets():
+                continue
+            t = self.loose(p, block)
+            if t is not None:
+                trees.append(t)
+        # supply-only parts: decoupling without an IC in the block, test points on rails, ...
+        left = [p for p in sorted(block.parts, key=lambda p: p.order) if p not in self.placed]
+        if left:
+            trees += self.supply_rows(left, block)
+        trees += self.detached
+        self.detached = []
+        return trees
+
+    def loose(self, part: Part, block: Block) -> Group | None:
+        sig = part.signal_nets()
+        g = Group()
+        if len(sig) == 1 or len(part.pins) == 1:
+            net = sig[0]
+            if (net, block) in self.owned:
+                q = next(p for p in part.pins if p.net is net)
+                h, up = self.hanger(q, block)
+                top = Group()
+                top.wire(-2, 0, 0, 0, net)
+                self.pend(top, -2, 0, L, net, q)
+                top.add(h)
+                return top
+            self.owned.add((net, block))
+            return self.trunk(net, None, R, block)
+        pins = [p for p in part.pins if p.net is not None and p.net.rail is None]
+        a = pins[0]
+        # start from the end that is nearer to a source: an owned net, or the net with more pins elsewhere
+        sub = self.series(a, R, block)
+        if sub is None:
+            self.placed.add(part)
+            s = self.sym(g, part, 0, 0, 0, "", "hub")
+            for p in part.pins:
+                px, py = s.pin_at(p)
+                d = s.pin_exit(p)
+                if p.net is None:
+                    if p.nc:
+                        g.ncs.append(NoConn(px, py))
+                elif p.net.rail is not None:
+                    self.rail(g, px, py, d, p.net)
+                else:
+                    self.pend(g, px, py, d, p.net, p)
+            return g
+        lead = self.pin_group(a, L, block)
+        g.add(sub)
+        if lead is not None:
+            self.attach(g, lead, 0, 0, L, slide=False, net=a.net)
+        return g
+
+    def supply_rows(self, parts: list[Part], block: Block) -> list[Group]:
+        rows: dict[Net, list[Part]] = defaultdict(list)
+        other: list[Part] = []
+        for p in parts:
+            n = self.decoupling_of(p)
+            if n is not None:
+                rows[n].append(p)
+            else:
+                other.append(p)
+        out = []
+        for net, cs in rows.items():
+            g = self.cap_row(net, cs, block)
+            if self.flag_here(net):
+                g.wire(-4, 0, 0, 0, net)
+                self.power(g, -4, 0, net, flag=True)
+            out.append(g)
+        for p in other:
+            self.placed.add(p)
+            g = Group()
+            s = self.sym(g, p, 0, 0, 0, "", "hub" if len(p.pins) != 2 else "v")
+            for q in p.pins:
+                px, py = s.pin_at(q)
+                d = s.pin_exit(q)
+                if q.net is None:
+                    if q.nc:
+                        g.ncs.append(NoConn(px, py))
+                elif q.net.rail is not None:
+                    self.rail(g, px, py, d, q.net)
+                else:
+                    self.pend(g, px, py, d, q.net, q)
+            out.append(g)
+        return out
+
+    def flag_rows(self) -> list[Group]:
+        """Power flags of nets whose trunks did not take them (rails, mostly)."""
+        out = []
+        for name in sorted(self.sheet.flags - self.flags_done):
+            net = self.design.nets.get(name)
+            if net is None:
+                continue
+            self.flags_done.add(name)
+            g = Group()
+            g.wire(0, 0, 6, 0, net)
+            self.power(g, 0, 0, net, flag=True)
+            if net.rail is not None:
+                self.rail(g, 6, 0, U if net.rail.up else D, net)
+            else:
+                self.pend(g, 6, 0, R, net, ("flag", name))
+            out.append(g)
+        return out

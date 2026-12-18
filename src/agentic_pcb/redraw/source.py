@@ -1,0 +1,283 @@
+"""Read a KiCad schematic as a circuit: parts, pins, nets, rails, blocks and notes.
+
+Connectivity comes from KiCad itself (the XML netlist of ``kicad-cli``); the source drawing is
+used for what a netlist does not carry: the library symbols, every field of every symbol, the
+no-connect flags, the power flags, the frames with their titles and notes, and the title blocks.
+Where the source has no frames, each sheet is one block.
+"""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+from ..kicad import netlist as knl
+from ..kicad import schematic as ksch
+from ..readability.metrics import SheetNet
+from . import sx
+from .model import GROUND_NAME, RAIL_NAME, Block, Design, Net, Part, Pin, Rail, SheetModel
+
+FLAG_VALUES = ("PWR_FLAG",)
+
+
+class SourceError(Exception):
+    pass
+
+
+def _text_nodes(tree) -> list[dict]:
+    out = []
+    for n in sx.children(tree, "text"):
+        at = sx.first(n, "at")
+        eff = sx.first(n, "effects")
+        font = sx.first(eff, "font") if eff else None
+        size = float(sx.first(font, "size")[1]) if font and sx.first(font, "size") else 1.27
+        bold = bool(font and (sx.first(font, "bold") is not None or "bold" in font))
+        out.append({"text": str(n[1]), "x": float(at[1]), "y": float(at[2]), "size": size, "bold": bold})
+    return out
+
+
+def _rects(tree) -> list[tuple[float, float, float, float]]:
+    out = []
+    for r in sx.children(tree, "rectangle"):
+        s, e = sx.first(r, "start"), sx.first(r, "end")
+        x0, x1 = sorted((float(s[1]), float(e[1])))
+        y0, y1 = sorted((float(s[2]), float(e[2])))
+        if (x1 - x0) > 20 and (y1 - y0) > 15:            # a frame, not a small graphic
+            out.append((x0, y0, x1, y1))
+    return sorted(out, key=lambda b: (round(b[1] / 25), b[0]))       # reading order: rows, then left to right
+
+
+def _inside(b, x, y) -> bool:
+    return b[0] <= x <= b[2] and b[1] <= y <= b[3]
+
+
+def _lib_fields(node) -> dict:
+    out = {}
+    for p in sx.children(node, "property"):
+        at = sx.first(p, "at") or ["at", "0", "0", "0"]
+        eff = sx.first(p, "effects")
+        j = sx.first(eff, "justify") if eff else None
+        hidden = sx.value(p, "hide") == "yes" or bool(eff and sx.value(eff, "hide") == "yes")
+        out[str(p[1])] = (float(at[1]), float(at[2]), int(float(at[3])) if len(at) > 3 else 0,
+                          tuple(str(x) for x in j[1:]) if j else (), hidden)
+    return out
+
+
+def load(root_sch: Path, work: Path, netlist: knl.Netlist | None = None) -> Design:
+    root_sch = Path(root_sch)
+    sch = ksch.load(root_sch)
+    if sch.errors:
+        raise SourceError("; ".join(sch.errors))
+    nl = netlist or knl.load(root_sch, work)
+    pin_net = nl.pin_net()
+    root_tree = sx.parse_file(root_sch)
+    design = Design(name=root_sch.stem, root_file=root_sch.name, root_uuid=str(sx.value(root_tree, "uuid", "")),
+                    version=str(sx.value(root_tree, "version", "20260306")))
+
+    files = [s.path.resolve() for s in sch.sheets]
+    if len(set(files)) != len(files):
+        raise SourceError("a sheet file is used more than once; repeated sheets are not supported yet")
+
+    # sheet symbols of every parent: name -> (uuid, page)
+    sheet_syms: dict[str, tuple[str, str]] = {}
+    trees = {}
+    for s in sch.sheets:
+        tree = root_tree if s.path.resolve() == root_sch.resolve() else sx.parse_file(s.path)
+        trees[id(s)] = tree
+        for n in sx.children(tree, "sheet"):
+            props = {str(p[1]): str(p[2]) for p in sx.children(n, "property")}
+            page = ""
+            inst = sx.first(n, "instances")
+            for proj in sx.children(inst, "project") if inst else []:
+                for pth in sx.children(proj, "path"):
+                    page = str(sx.value(pth, "page", ""))
+            sheet_syms[f"{s.name.rstrip('/')}/{props.get('Sheetname', '')}"] = (str(sx.value(n, "uuid", "")), page)
+    if any(s.depth > 1 for s in sch.sheets):
+        raise SourceError("hierarchies deeper than one level are not supported yet")
+
+    def net_of(name: str) -> Net:
+        if name not in design.nets:
+            design.nets[name] = Net(name=name, net_class=nl.net_class.get(name, ""))
+        return design.nets[name]
+
+    flags: list[tuple[SheetModel, object, object]] = []
+    power_values: dict[str, tuple[str, list, object]] = {}
+    for s in sch.sheets:
+        tree = trees[id(s)]
+        name = s.name.strip("/")
+        paper = sx.first(tree, "paper")
+        sm = SheetModel(name=name, file=s.path.name, path=s.name if s.name == "/" else s.name + "/",
+                        uuid=str(sx.value(tree, "uuid", "")), title_block=sx.clone(sx.first(tree, "title_block")),
+                        paper=str(paper[1]) if paper else "A4")
+        sm.sheet_uuid, sm.page = sheet_syms.get(s.name, ("", "1" if s.depth == 0 else ""))
+        ls = sx.first(tree, "lib_symbols")
+        sm.lib_symbols = {str(n[1]): n for n in sx.children(ls, "symbol")} if ls else {}
+        design.sheets.append(sm)
+
+        raw_syms = sx.children(tree, "symbol")
+        if len(raw_syms) != len(s.symbols):
+            raise SourceError(f"{s.path.name}: symbol count differs between the two readers")
+        rects = _rects(tree) if s.depth > 0 else []
+        texts = _text_nodes(tree)
+        blocks = [Block(title="", sheet=sm) for _ in rects]
+        loose = Block(title="", sheet=sm)
+        used = set()
+        for bi, b in enumerate(rects):
+            inside = [t for t in texts if _inside(b, t["x"], t["y"])]
+            if inside:
+                head = max(inside, key=lambda t: (t["bold"], t["size"], -t["y"]))
+                blocks[bi].title = head["text"].replace("\n", " ")
+                blocks[bi].notes = [t["text"] for t in sorted(inside, key=lambda t: t["y"]) if t is not head]
+                used.update(id(t) for t in inside)
+        sm.notes = [t["text"] for t in texts if id(t) not in used]
+        if s.depth == 0:                       # a short text inside a sheet symbol describes that sheet
+            for ss in s.sheets:
+                box = (ss.x, ss.y, ss.x + ss.w, ss.y + ss.h)
+                mine = [t for t in texts if _inside(box, t["x"], t["y"]) and id(t) not in used
+                        and max(len(l) for l in t["text"].split("\n")) * t["size"] * 0.75 <= ss.w]
+                if mine:
+                    first = min(mine, key=lambda t: (t["y"], t["x"]))
+                    sm.sheet_notes[ss.name] = first["text"]
+                    used.add(id(first))
+            sm.notes = [t["text"] for t in texts if id(t) not in used]
+        ncs = {(round(x * 100), round(y * 100)) for x, y in s.no_connects}
+
+        for order, (sym, raw) in enumerate(zip(s.symbols, raw_syms)):
+            lib_node = sm.lib_symbols.get(str(sx.value(raw, "lib_name") or sym.lib_id))
+            if sym.is_power:
+                if sym.value in FLAG_VALUES:
+                    flags.append((sm, s, sym))
+                    design.flag_lib = (sym.lib_id, lib_node)
+                elif sym.value not in power_values:
+                    power_values[sym.value] = (sym.lib_id, lib_node, sym.lib)
+                continue
+            if sym.lib is None or lib_node is None:
+                raise SourceError(f"{s.path.name}: no library symbol embedded for {sym.ref} ({sym.lib_id})")
+            if sym.ref.startswith("#"):
+                design.warnings.append(f"{sym.ref} ({sym.lib_id}) is a virtual symbol and was left out")
+                continue
+            body = sym.lib.body.get(0, []) + sym.lib.body.get(sym.unit, [])
+            part = Part(ref=sym.ref, unit=sym.unit, lib_id=sym.lib_id, value=sym.value, raw=raw, body_mm=body,
+                        sheet=sm, src_rot=int(sym.rot), src_mirror=sym.mirror, lib_fields=_lib_fields(lib_node),
+                        units_total=sym.lib.unit_count, order=order)
+            placed = {num: (x, y) for num, _, x, y, _ in sym.pins()}
+            for lp in sym.lib.pins:
+                if lp.unit not in (0, sym.unit) or lp.hidden:
+                    continue
+                pin = Pin(part=part, number=lp.number, name=lp.name, lx=lp.x, ly=lp.y, angle=int(lp.angle),
+                          etype=lp.etype)
+                x, y = placed[lp.number]
+                pin.nc = (round(x * 100), round(y * 100)) in ncs
+                nname = pin_net.get((sym.ref, lp.number))
+                if nname is not None and len(nl.nets[nname]) > 1:
+                    pin.net = net_of(nname)
+                    pin.net.pins.append(pin)
+                part.pins.append(pin)
+            blk = next((blocks[i] for i, b in enumerate(rects) if _inside(b, sym.x, sym.y)), loose)
+            part.block = blk
+            blk.parts.append(part)
+        if loose.parts:
+            loose.title = "" if blocks else _plain_title(sm)
+            blocks.append(loose)
+        sm.blocks = [b for b in blocks if b.parts]
+
+    # rails: nets drawn with power symbols in the source, and global nets named after a voltage
+    for value, (lib_id, node, lib) in power_values.items():
+        ys = [y for pts in lib.body.values() for _, y in pts] if lib else []
+        drawn_up = (sum(ys) / len(ys) >= 0) if ys else True
+        up = not (GROUND_NAME.search(value) or value.startswith("-"))
+        design.rails[value] = Rail(value=value, lib_id=lib_id, up=up, flip=drawn_up != up)
+    donors = [r for r in design.rails.values() if r.up and not r.flip]
+    donor = next((r for r in donors if r.lib_id.startswith("power:")), donors[0] if donors else None)
+    for s in design.sheets:
+        for k, v in s.lib_symbols.items():
+            design.all_libs.setdefault(k, v)
+    for name, net in list(design.nets.items()):
+        if name in design.rails:
+            net.rail = design.rails[name]
+        elif "/" not in name and RAIL_NAME.match(name) and donor is not None:
+            # a supply drawn as a global label in the source: same symbol as the other supplies,
+            # the net name is the value of the symbol
+            up = not name.startswith("-")
+            net.rail = design.rails[name] = Rail(value=name, lib_id=donor.lib_id, up=up,
+                                                 flip=(not up) != donor.flip, synthesized=True)
+
+    # power flags: which net does each one sit on?
+    by_sheet: dict[int, SheetNet] = {}
+    for sm, s, sym in flags:
+        sn = by_sheet.setdefault(id(s), SheetNet(s))
+        me = [it for it in sn.items if it[1] == "power" and it[4][0] is sym]
+        if not me:
+            continue
+        root = sn.uf.find(me[0][0])
+        name = None
+        for it in sn.items:
+            if sn.uf.find(it[0]) != root or it is me[0]:
+                continue
+            if it[1] == "pin":
+                name = pin_net.get((it[4][0].ref, it[4][1]))
+            elif it[1] == "power" and it[4][0].value not in FLAG_VALUES:
+                name = it[4][0].value
+            elif it[1] == "label":
+                lab = it[4]
+                cands = [lab.text] if lab.kind == "global" else [sm.path + lab.text, "/" + lab.text, lab.text]
+                name = next((c for c in cands if c in nl.nets), None)
+            if name:
+                break
+        if name:
+            sm.flags.add(name)
+        else:
+            design.warnings.append(f"{sm.file}: a PWR_FLAG is on no known net and was dropped")
+    return design
+
+
+def _plain_title(sm: SheetModel) -> str:
+    t = sx.value(sm.title_block, "title", "") if sm.title_block else ""
+    return str(t) or sm.name
+
+
+TRAILING_REFS = re.compile(r"\s*(\[[^\]]*\])\s*$")
+
+
+def tidy_title_block(design: Design, max_chars: int = 60, replace: dict | None = None,
+                     drop_comments: tuple[str, ...] = ()) -> list[str]:
+    """Titles that overflow the title block, and comments that are no longer true.
+
+    The project name is taken off sheet titles (the company field has it), a trailing
+    ``[...]`` reference list moves to a free comment line, and comments matching
+    ``drop_comments`` (regular expressions) are removed. Returns what was changed.
+    """
+    changes = []
+    root_title = str(sx.value(design.root.title_block, "title", "")) if design.root.title_block else ""
+    project = root_title.split(" - ")[0] if " - " in root_title else ""
+    for sm in design.sheets:
+        tb = sm.title_block
+        if tb is None:
+            continue
+        for c in list(sx.children(tb, "comment")):
+            text = str(c[2]) if len(c) > 2 else ""
+            new = text
+            for old, rep in (replace or {}).items():
+                new = new.replace(old, rep)
+            if any(re.search(p, new, re.I) for p in drop_comments):
+                tb.remove(c)
+                changes.append(f"{sm.file}: title-block comment {c[1]} removed: {text!r}")
+            elif new != text:
+                c[2] = sx.Q(new)
+                changes.append(f"{sm.file}: title-block comment {c[1]}: {text!r} -> {new!r}")
+        t = sx.first(tb, "title")
+        if t is None or len(t) < 2:
+            continue
+        title = old_title = str(t[1])
+        if sm is not design.root and project and title.startswith(project + " - "):
+            title = title[len(project) + 3:]
+        m = TRAILING_REFS.search(title)
+        if len(title) > max_chars and m:
+            used = {str(c[1]) for c in sx.children(tb, "comment")}
+            free = next((n for n in ("2", "3", "5", "6", "7", "8", "9") if n not in used), None)
+            if free:
+                title = title[:m.start()]
+                tb.append(["comment", free, sx.Q(f"References: {m.group(1)}")])
+        if title != old_title:
+            t[1] = sx.Q(title)
+            changes.append(f"{sm.file}: title {old_title!r} -> {title!r}")
+    return changes
