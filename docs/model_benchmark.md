@@ -45,7 +45,7 @@ trajectory format. agentic-pcb would then be the task's environment and grader.
 
 | Group | Models | Credentials | Status |
 |---|---|---|---|
-| Anthropic (API credits available) | Claude Opus 5.5, Sonnet 5.5, Haiku 5.5 | `ANTHROPIC_API_KEY` | runnable within the USD 100/month budget |
+| Anthropic | Claude Opus 5.5, Sonnet 5.5, Haiku 5.5 | `ANTHROPIC_API_KEY` or `ant auth login` | runnable within the monthly budget |
 | OpenAI | current GPT models (gpt-6.3-astra, gpt-6.2-sol per the vendor's model page) | `OPENAI_API_KEY` | needs credentials; cap 0 until then |
 | Google | Gemini models | `GEMINI_API_KEY` (paid) or Vertex | needs credentials |
 | xAI, Mistral, Moonshot, Zhipu, DeepSeek (hosted) | their API models | vendor keys or OpenRouter | needs credentials |
@@ -131,14 +131,14 @@ entries; opencode, OpenHands and goose have no entries there.
 
 ## Credentials and budget
 
-The author has **Anthropic API credits only** (USD 100/month). Everything else needs credentials that
-do not exist yet, or Euler GPU access.
+Runs are capped by a monthly budget per provider. At the moment only Anthropic models are runnable; the
+others need credentials, or Euler GPU access for open models.
 
 - Per-provider caps live in the variant: `budget_usd_per_provider_month: {anthropic: 100, openai: 0, …}`.
   A cap of 0 means "no credentials, do not start". `agentic-pcb` checks the cap before every session and
   pauses the run (resumable) when a cap is reached.
-- Run cap: `budget_usd_per_run` (25 in the benchmark arms). With USD 100/month, three repetitions of one
-  Anthropic arm per month are possible at most; the first measured run fixes the real cost per run, and the
+- Run cap: `budget_usd_per_run` (25 in the benchmark arms). With a budget of about USD 100 per month, a few
+  repetitions of one arm per month are possible; the first measured run fixes the real cost per run, and the
   plan is adjusted from there.
 - Suggested order: (1) one development run with the `default` variant; (2) axis 1 with opencode +
   Sonnet 5.5 and the Euler arm, 3 repetitions each; (3) Claude Code native (axis 2); (4) other vendors once

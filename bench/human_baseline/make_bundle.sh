@@ -19,7 +19,7 @@ STAGE=$(mktemp -d "$REPO/build/hb-bundle.XXXXXX")
 trap 'rm -rf "$STAGE"' EXIT
 D="$STAGE/agentic-pcb-hb/agentic-pcb"
 mkdir -p "$D/variants" "$D/bench"
-cp "$REPO/pyproject.toml" "$REPO/README.md" "$REPO/LICENSE-TBD.md" "$D/"
+cp "$REPO/pyproject.toml" "$REPO/README.md" "$REPO/LICENSE" "$D/"
 cp "$REPO/variants/default.yaml" "$D/variants/"
 tar -C "$REPO" --exclude=__pycache__ --exclude='*.pyc' --exclude='*.egg-info' -cf - src | tar -C "$D" -xf -
 tar -C "$REPO/bench" --exclude=__pycache__ --exclude='*.pyc' --exclude=hb.env --exclude=logs --exclude=results \

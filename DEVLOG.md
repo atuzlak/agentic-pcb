@@ -59,9 +59,9 @@ Dated entries, newest last. Authors: Aleksandar Tuzlak, with Claude Code (Opus 5
 - The plain-`v()` real-part pitfall is confirmed on ngspice 44.2 as well.
 - Next: the human-design baseline (readability check over open GitHub boards) as Slurm array jobs; the agentic-pcb package has to get onto Euler first (scp or the private GitHub repo).
 
-## 2026-12-18 — Open now, commercial option kept open
-- Decision by the author: agentic-pcb stays a free, open research project for now; whether anything commercial comes of it is decided after the first results (around summer 2027).
-- Consequences now: permissive licence (MIT or Apache-2.0), no AGPL dependencies (kicad-mcp-pro is AGPL: use it only as an optional external tool, never vendored or imported), a contributor agreement before accepting outside code, and no commercial use of Euler.
+## 2026-12-18 — Open research project, permissive licence
+- agentic-pcb is a free, open research project under a permissive licence (Apache-2.0).
+- Consequences: no AGPL dependencies (kicad-mcp-pro is AGPL: use it only as an optional external tool, never vendored or imported); outside contributions are welcome under the same licence.
 
 ## 2026-12-18 — Human-design readability baseline: Slurm array for Euler (built and tested locally, not run on Euler yet)
 - Goal: where does bass-interface (43.5/100) fall among human-drawn KiCad schematics, and what is a realistic gate (80 was set by hand)? New folder `bench/human_baseline/`: repository selection, per-repository measurement, Slurm array, progress display, aggregation, bundle and setup scripts for Euler, offline tests. README there has the commands.

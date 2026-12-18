@@ -13,8 +13,7 @@ DI and USB audio interface designed by AI agents, built and measured.
 > **Status: pre-alpha.** The engine, the checks, the guards, the budget, the recorder and the agent
 > integrations exist and are tested (pytest), and the extracted checks reproduce the reference design's
 > results exactly ([docs/regression_bass_interface.md](docs/regression_bass_interface.md)).
-> **No agent run has gone end to end with agentic-pcb yet.** Not published; licence not decided
-> ([LICENSE-TBD.md](LICENSE-TBD.md)).
+> **No agent run has gone end to end with agentic-pcb yet.** Licence: [Apache-2.0](LICENSE).
 
 ## How it works
 
@@ -160,3 +159,7 @@ Generated files go to `build/` (ignored by git).
 ## Authors
 
 Aleksandar Tuzlak, with Claude Code.
+
+## Licence
+
+Apache-2.0, see [LICENSE](LICENSE).

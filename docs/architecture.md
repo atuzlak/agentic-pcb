@@ -208,7 +208,7 @@ CadQuery, poppler (rasterising), the MCP Python SDK, and the agents themselves.
 
 ## Open points
 
-- Licence (see LICENSE-TBD.md), KiCad 10 vs 11 as the minimum, schematic approach (see
+- KiCad 10 vs 11 as the minimum, schematic approach (see
   [schematic_readability.md](schematic_readability.md)), reviewer vendor and budget split.
 - The mirror transform is tested against KiCad; real mirrored symbols from other designs should be added
   to the tests.
