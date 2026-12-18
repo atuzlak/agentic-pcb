@@ -68,7 +68,7 @@ def review_prompt(project: Project, phase: str) -> str:
                      "rendered pages in `build/readability/png/` and `build/readability/report.md` (section "
                      "\"Schematic readability and maintainability\" above).")
     for frag in project.variant.prompt_fragments:
-        p = project.profile_dir / "prompts" / f"{frag}.md"
+        p = project.profile_file(f"prompts/{frag}.md")
         if p.is_file():
             lines += ["", p.read_text().strip()]
     return "\n".join(lines) + "\n"
@@ -116,7 +116,7 @@ def work_prompt(project: Project, phase: str, role: str, attempt: int = 1, findi
                   "The previous attempt did not pass. Resolve every finding; never weaken a check to do so.", "",
                   findings.strip()[:20000]]
     for frag in project.variant.prompt_fragments:
-        p = project.profile_dir / "prompts" / f"{frag}.md"
+        p = project.profile_file(f"prompts/{frag}.md")
         if p.is_file():
             lines += ["", p.read_text().strip()]
     return "\n".join(lines) + "\n"

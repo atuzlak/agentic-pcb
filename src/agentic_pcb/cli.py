@@ -257,7 +257,7 @@ def cmd_doctor(a):
 def cmd_init(a):
     import subprocess
     import yaml
-    from .config import Project, find_resource, load_yaml
+    from .config import Project, load_profile, load_yaml
     from . import rules
     root = Path(a.dir).resolve()
     root.mkdir(parents=True, exist_ok=True)
@@ -265,8 +265,10 @@ def cmd_init(a):
     if cfg.exists() and not a.force:
         print(f"{cfg} exists (use --force)")
         return 1
-    prof = find_resource("profiles", a.profile)
-    profile = load_yaml(prof / "profile.yaml") if (prof / "profile.yaml").is_file() else {}
+    prof_dirs, profile, _ = load_profile(a.profile)            # the profile and the profiles it extends
+
+    def prof_file(rel):
+        return next((d / rel for d in prof_dirs if (d / rel).is_file()), prof_dirs[0] / rel)
     paths = {"kicad_project": "hardware/board.kicad_pro", "schematic": "hardware/board.kicad_sch",
              "pcb": "hardware/board.kicad_pcb", "sim": "sim", **(profile.get("paths") or {})}
     text = (f"# agentic-pcb project file\nprofile: {a.profile}\nvariant: {a.variant_name}\n"
@@ -288,8 +290,8 @@ def cmd_init(a):
         spec_files = [m for m in made if m.startswith("spec/")]
         if spec_files:
             extra["freeze"] = list(dict.fromkeys(list(extra.get("freeze") or []) + spec_files))
-    design = extra.pop("design", None) or (load_yaml(prof / "design_defaults.yaml")
-                                           if (prof / "design_defaults.yaml").is_file() else None)
+    design = extra.pop("design", None) or (load_yaml(prof_file("design_defaults.yaml"))
+                                           if prof_file("design_defaults.yaml").is_file() else None)
     if design:
         text += ("\n# Limits of this device that the gate checks enforce (profile checks read them with `from: design.<key>`).\n"
                  "# Keep them in step with SPEC.md; the file is frozen when the run starts.\n"
@@ -297,7 +299,7 @@ def cmd_init(a):
     if extra:
         text += "\n" + yaml.safe_dump(extra, sort_keys=False, allow_unicode=True)
     cfg.write_text(text)
-    spec = prof / str(profile.get("spec_template") or "spec_template.md")
+    spec = prof_file(str(profile.get("spec_template") or "spec_template.md"))
     if spec.is_file() and not (root / "SPEC.md").exists():
         shutil.copy(spec, root / "SPEC.md")
         made.append("SPEC.md")

@@ -29,10 +29,15 @@ def script(ctx, command, name: str, cwd: str = ".", timeout: int = 1800, require
 
 @register("firmware")
 def firmware(ctx, dir: str = "firmware", not_needed: str = "NOT_NEEDED.md", build: str = "build.sh",
-             timeout: int = 3600):
+             timeout: int = 3600, required: bool = False):
+    """Firmware builds, or a note says why none is needed. ``required``: the note is not accepted
+    (device types that always have firmware)."""
     d = ctx.fmt(dir).rstrip("/")
     nn = f"{d}/{not_needed}"
-    if ctx.path(nn).is_file():
+    if required:
+        ctx.check(not ctx.path(nn).is_file(), f"{d}: firmware is required for this device type",
+                  f"{nn} is not accepted")
+    elif ctx.path(nn).is_file():
         from .files import nonempty
         nonempty(ctx, [nn])
         return

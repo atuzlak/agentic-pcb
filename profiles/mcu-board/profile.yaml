@@ -1,0 +1,7 @@
+# Profile: a board with a microcontroller. Built on `general` (extends): everything of the general profile
+# applies; this folder only holds what is added. Files that are not here (toolchain policy, SPEC template,
+# design defaults, prompts) come from `general`.
+# DRAFT, written 2026-12-18 as the first profile that extends another. Not yet used for a design.
+name: mcu-board
+extends: general
+description: general + a microcontroller (firmware that builds, a pin map, a way to program and debug)

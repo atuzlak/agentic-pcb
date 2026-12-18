@@ -294,3 +294,63 @@ def test_spec_files_are_frozen_and_the_specs_simulation_limits_gate_the_schemati
     cfg.write_text(cfg.read_text().replace("  schematic:\n    add:", "  schematics:\n    add:"))
     with pytest.raises(ValueError, match="unknown phase"):
         Project.load(config=cfg)
+
+
+def test_a_profile_extends_another(tmp_path):
+    """mcu-board is built on general: phases, limits from the project file, files and rules are inherited;
+    its own checks are added; the audio profile (no `extends`) is untouched."""
+    from agentic_pcb import rules
+    from agentic_pcb.cli import main
+    from agentic_pcb.config import load_profile
+    root = tmp_path / "board"
+    assert main(["init", str(root), "--profile", "mcu-board"]) == 0
+    p = Project.load(config=root / "agentic-pcb.yaml")
+    general = Project.load(config=_init(tmp_path / "g", "general"))
+    assert list(p.phases) == list(general.phases) and p.profile["name"] == "mcu-board"
+    assert [d.name for d in p.profile_dirs] == ["mcu-board", "general"]
+    assert p.profile["freeze"] == general.profile["freeze"] and p.profile["roles"] == general.profile["roles"]
+    sch, gsch = p.phases["schematic"]["checks"], general.phases["schematic"]["checks"]
+    assert sch[:len(gsch)] == gsch and sch[len(gsch):] == [{"check": "nonempty", "paths": ["docs/04_mcu_pin_map.md"]}]
+    assert {"erc", "schematic_readability"} <= {c["check"] for c in p.gate_checks("schematic")}   # variant gates on top
+    assert p.phases["firmware"]["checks"] == [{"check": "firmware", "dir": "firmware", "required": True}]
+    assert p.phases["firmware"]["deps"] == ["schematic"] and p.gate_checks("pcb") == general.gate_checks("pcb")
+    assert p.raw["design"]["board"]["max_outline_mm"] == [100, 100]              # general's design defaults
+    assert (root / "SPEC.md").read_text() == general.profile_file("spec_template.md").read_text()
+    assert p.profile_file("toolchain.yaml").parent.name == "general"
+    text = rules.render_agents_md(p)
+    assert 0 < text.index("## Profile rules: general") < text.index("## Profile rules: mcu-board")
+    audio = load_profile("mixed-signal-audio")
+    assert [d.name for d in audio[0]] == ["mixed-signal-audio"] and "extends" not in audio[1]
+    # a profile that extends itself is an error
+    loop = tmp_path / "loop"
+    loop.mkdir()
+    (loop / "profile.yaml").write_text(f"name: loop\nextends: {loop}\n")
+    with pytest.raises(ValueError, match="extends itself"):
+        load_profile(str(loop))
+
+
+def _init(root, profile):
+    from agentic_pcb.cli import main
+    assert main(["init", str(root), "--profile", profile]) == 0
+    return root / "agentic-pcb.yaml"
+
+
+def test_firmware_can_be_required(tmp_path):
+    from agentic_pcb import checks as C
+    cfg = make_project(tmp_path, "phases:\n  firmware:\n    agent: firmware\n    deps: []\n    checks: []\n")
+    root = cfg.parent
+    (root / "firmware").mkdir()
+    (root / "firmware" / "NOT_NEEDED.md").write_text("no programmable part on this board: " + "x" * 200 + "\n")
+    e = Engine(Project.load(config=cfg))
+
+    def run(**kw):
+        ctx = e.context()
+        C.run_check(ctx, "firmware", {"dir": "firmware", **kw})
+        return ctx.results
+    assert all(r.ok for r in run())                                              # the note is enough by default
+    bad = [r for r in run(required=True) if not r.ok]
+    assert any("firmware is required" in r.name for r in bad)                    # not on a device type with firmware
+    (root / "firmware" / "NOT_NEEDED.md").unlink()
+    (root / "firmware" / "README.md").write_text("how to build and flash: " + "x" * 200 + "\n")
+    (root / "firmware" / "build.sh").write_text("echo built\n")
+    assert all(r.ok for r in run(required=True))

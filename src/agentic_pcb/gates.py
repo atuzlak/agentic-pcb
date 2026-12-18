@@ -84,7 +84,7 @@ class Engine:
         ctx = self.context()
         tc = self.p.profile.get("toolchain_policy")
         if tc:
-            C.run_check(ctx, "toolchain", {"policy_file": str(self.p.profile_dir / tc), "offline": offline,
+            C.run_check(ctx, "toolchain", {"policy_file": str(self.p.profile_file(tc)), "offline": offline,
                                            **self.p.raw.get("toolchain", {})})
         for c in self.p.missing_parameters():      # limits a gate needs from the project file: before any work
             C.run_check(ctx, "project_parameters", {k: v for k, v in c.items() if k != "check"})

@@ -1,0 +1,9 @@
+# Added to the phases of the general profile. `add_checks` appends to the checks of the phase there;
+# `checks` would replace them.
+phases:
+  schematic:
+    add_checks:
+      - {check: nonempty, paths: [docs/04_mcu_pin_map.md]}      # every pin: net, function, state at reset
+  firmware:
+    checks:
+      - {check: firmware, dir: firmware, required: true}        # NOT_NEEDED.md is not accepted here

@@ -85,7 +85,7 @@ def run_config(engine) -> dict:
         except FileNotFoundError:
             pass
     for frag in p.variant.prompt_fragments:
-        f = p.profile_dir / "prompts" / f"{frag}.md"
+        f = p.profile_file(f"prompts/{frag}.md")
         if f.is_file():
             prompts[f"prompts/{frag}.md"] = sha(f.read_bytes())
     for name in ("AGENTS.md", "CLAUDE.md"):

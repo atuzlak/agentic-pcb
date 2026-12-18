@@ -84,6 +84,39 @@ def deep_merge(a: dict, b: dict) -> dict:
     return out
 
 
+def merge_phases(parent: dict, child: dict) -> dict:
+    """Phases of a profile on top of the profile it extends. A phase the parent has keeps the parent's
+    settings; the child's keys replace them (``checks`` too), and ``add_checks`` appends to the checks."""
+    out = copy.deepcopy(parent)
+    for name, ph in (child or {}).items():
+        ph = copy.deepcopy(ph or {})
+        add = ph.pop("add_checks", [])
+        base = out.get(name, {})
+        merged = {**base, **ph}
+        merged["checks"] = list(merged.get("checks", [])) + list(add)
+        if not merged["checks"]:
+            merged.pop("checks")
+        out[name] = merged
+    return out
+
+
+def load_profile(name: str, _seen: tuple = ()) -> tuple[list[Path], dict, dict]:
+    """A profile and the profiles it extends (``extends: general`` in profile.yaml):
+    (folders, the profile itself first; merged profile.yaml; merged phases)."""
+    d = find_resource("profiles", name)
+    if d in _seen:
+        raise ValueError(f"profile '{name}' extends itself: {[x.name for x in _seen]}")
+    prof = load_yaml(d / "profile.yaml") if (d / "profile.yaml").is_file() else {}
+    phases = (load_yaml(d / "phases.yaml").get("phases") or {}) if (d / "phases.yaml").is_file() else {}
+    dirs = [d]
+    if prof.get("extends"):
+        pdirs, pprof, pphases = load_profile(prof["extends"], _seen + (d,))
+        dirs += pdirs
+        prof = {**deep_merge(pprof, prof), "extends": prof["extends"]}
+        phases = merge_phases(pphases, phases)
+    return dirs, prof, phases
+
+
 @dataclass
 class Project:
     config_path: Path | None
@@ -98,6 +131,7 @@ class Project:
     phases: dict                    # name -> {deps, agent, checks, include, freeze, max_attempts}
     variant: Variant
     raw: dict
+    profile_dirs: list = field(default_factory=list)     # profile_dir and the profiles it extends
 
     @classmethod
     def load(cls, config: str | Path | None = None, root: str | Path | None = None,
@@ -119,9 +153,8 @@ class Project:
             return p if p.is_absolute() else (base / p).resolve()
 
         proj_root = Path(root).resolve() if root else rel("root", ".")
-        prof_dir = find_resource("profiles", raw.get("profile", "mixed-signal-audio"))
-        profile = load_yaml(prof_dir / "profile.yaml") if (prof_dir / "profile.yaml").is_file() else {}
-        phases = load_yaml(prof_dir / "phases.yaml").get("phases", {})
+        prof_dirs, profile, phases = load_profile(raw.get("profile", "mixed-signal-audio"))
+        prof_dir = prof_dirs[0]
         phases = deep_merge(phases, raw.get("extra_phases", {}))
         var = Variant.load(variant or raw.get("variant") or profile.get("default_variant"))
         var = Variant.load(deep_merge(var.raw, raw.get("variant_overrides", {}))) if raw.get("variant_overrides") else var
@@ -135,7 +168,19 @@ class Project:
             raise ValueError(f"{cfg_path}: gates for unknown phase(s) {', '.join(unknown)} (phases: {', '.join(phases)})")
         return cls(config_path=cfg_path, root=proj_root, build=b, state_dir=rel("state_dir", ".agentic-pcb"),
                    reviews=(proj_root / raw.get("reviews", "reviews")), python=python, paths=paths,
-                   profile_dir=prof_dir, profile=profile, phases=phases, variant=var, raw=raw)
+                   profile_dir=prof_dir, profile=profile, phases=phases, variant=var, raw=raw,
+                   profile_dirs=prof_dirs)
+
+    # -- files of the profile: its own folder first, then the profiles it extends
+    def profile_file(self, rel: str) -> Path:
+        for d in self.profile_dirs or [self.profile_dir]:
+            if (d / rel).is_file():
+                return d / rel
+        return self.profile_dir / rel
+
+    def profile_files(self, rel: str) -> list[Path]:
+        """Every profile in the chain that has the file, the most general first (rules add up)."""
+        return [d / rel for d in reversed(self.profile_dirs or [self.profile_dir]) if (d / rel).is_file()]
 
     # -- gates of a phase after the variant is applied
     def gate_checks(self, phase: str, _seen=None) -> list[dict]:
