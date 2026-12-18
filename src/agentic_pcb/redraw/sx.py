@@ -40,6 +40,25 @@ def parse_file(path) -> list:
         return parse(f.read())
 
 
+def parse_at(text: str, pos: int = 0) -> list:
+    """The one node that starts at ``pos`` (an opening parenthesis); what follows it is not read."""
+    stack: list[list] = [[]]
+    for m in TOKEN.finditer(text, pos):
+        t = m.group(0)
+        if t == "(":
+            stack.append([])
+        elif t == ")":
+            node = stack.pop()
+            stack[-1].append(node)
+            if len(stack) == 1:
+                return node
+        elif t[0] == '"':
+            stack[-1].append(Q(_UNESC.sub(lambda k: _ESC.get(k.group(1), k.group(1)), t[1:-1])))
+        else:
+            stack[-1].append(t)
+    raise ValueError("unbalanced parentheses")
+
+
 def num(v: float) -> str:
     """Coordinates as KiCad writes them: at most four decimals, no trailing zeros, no -0."""
     s = f"{v:.4f}".rstrip("0").rstrip(".")

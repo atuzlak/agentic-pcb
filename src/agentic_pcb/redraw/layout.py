@@ -80,7 +80,8 @@ class SheetLayout:
         return len(net.sheets()) > 1
 
     def label_kind(self, net: Net) -> str:
-        return "hier" if self.cross_sheet(net) else "local"
+        # on the top sheet a net that goes into a sheet meets its sheet pin by wire or by name
+        return "hier" if self.cross_sheet(net) and self.sheet is not self.design.root else "local"
 
     def local_pins(self, net: Net, block: Block) -> list[Pin]:
         return [p for p in net.pins if p.part.block is block]

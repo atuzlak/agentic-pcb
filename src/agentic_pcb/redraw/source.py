@@ -208,29 +208,60 @@ def load(root_sch: Path, work: Path, netlist: knl.Netlist | None = None) -> Desi
     by_sheet: dict[int, SheetNet] = {}
     for sm, s, sym in flags:
         sn = by_sheet.setdefault(id(s), SheetNet(s))
-        me = [it for it in sn.items if it[1] == "power" and it[4][0] is sym]
-        if not me:
-            continue
-        root = sn.uf.find(me[0][0])
-        name = None
-        for it in sn.items:
-            if sn.uf.find(it[0]) != root or it is me[0]:
-                continue
-            if it[1] == "pin":
-                name = pin_net.get((it[4][0].ref, it[4][1]))
-            elif it[1] == "power" and it[4][0].value not in FLAG_VALUES:
-                name = it[4][0].value
-            elif it[1] == "label":
-                lab = it[4]
-                cands = [lab.text] if lab.kind == "global" else [sm.path + lab.text, "/" + lab.text, lab.text]
-                name = next((c for c in cands if c in nl.nets), None)
-            if name:
-                break
+        name = _flag_net(sn, sym, pin_net, nl, sm.path)
         if name:
             sm.flags.add(name)
         else:
             design.warnings.append(f"{sm.file}: a PWR_FLAG is on no known net and was dropped")
     return design
+
+
+def _flag_net(sn: SheetNet, sym, pin_net: dict, nl: knl.Netlist, path: str) -> str | None:
+    """The net a PWR_FLAG symbol sits on, by what it is wired to on its sheet."""
+    me = [it for it in sn.items if it[1] == "power" and it[4][0] is sym]
+    if not me:
+        return None
+    root = sn.uf.find(me[0][0])
+    for it in sn.items:
+        if sn.uf.find(it[0]) != root or it is me[0]:
+            continue
+        name = None
+        if it[1] == "pin":
+            name = pin_net.get((it[4][0].ref, it[4][1]))
+        elif it[1] == "power" and it[4][0].value not in FLAG_VALUES:
+            name = it[4][0].value
+        elif it[1] == "label":
+            lab = it[4]
+            cands = [lab.text] if lab.kind == "global" else [path + lab.text, "/" + lab.text, lab.text]
+            name = next((c for c in cands if c in nl.nets), None)
+        if name:
+            return name
+    return None
+
+
+def power_hints(root_sch: Path, nl: knl.Netlist) -> tuple[dict, list]:
+    """What a netlist does not say about the supplies of a drawing: the power symbols it uses
+    (net name -> lib_id) and the nets that carry a PWR_FLAG. Works for any hierarchy."""
+    sch = ksch.load(Path(root_sch))
+    pin_net = nl.pin_net()
+    rails: dict[str, str] = {}
+    flagged: list[str] = []
+    for s in sch.sheets:
+        flags = []
+        for sym in s.symbols:
+            if not sym.is_power:
+                continue
+            if sym.value in FLAG_VALUES:
+                flags.append(sym)
+            else:
+                rails.setdefault(sym.value, sym.lib_id)
+        if flags:
+            sn = SheetNet(s)
+            for sym in flags:
+                name = _flag_net(sn, sym, pin_net, nl, s.name if s.name == "/" else s.name + "/")
+                if name and name not in flagged:
+                    flagged.append(name)
+    return rails, flagged
 
 
 def _rehome(sm: SheetModel) -> None:

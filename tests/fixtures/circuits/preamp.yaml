@@ -1,0 +1,33 @@
+# Electret microphone preamplifier: a new design given as a circuit description, without a drawing.
+name: preamp
+title: Electret microphone preamplifier
+rev: A
+date: "2026-12-18"
+parts:
+  J1: {lib: "Connector_Generic:Conn_01x02", value: MIC, footprint: "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical"}
+  R1: {lib: "Device:R", value: 2k2, footprint: "Resistor_SMD:R_0603_1608Metric"}
+  C1: {lib: "Device:C", value: 100n, footprint: "Capacitor_SMD:C_0603_1608Metric"}
+  R2: {lib: "Device:R", value: 100k, footprint: "Resistor_SMD:R_0603_1608Metric"}
+  R3: {lib: "Device:R", value: 100k, footprint: "Resistor_SMD:R_0603_1608Metric"}
+  C2: {lib: "Device:C", value: 10u, footprint: "Capacitor_SMD:C_0805_2012Metric"}
+  U1: {lib: "Amplifier_Operational:TL072", footprint: "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm", fields: {MPN: TL072CDR}}
+  R4: {lib: "Device:R", value: 10k, footprint: "Resistor_SMD:R_0603_1608Metric"}
+  R5: {lib: "Device:R", value: 100k, footprint: "Resistor_SMD:R_0603_1608Metric"}
+  C3: {lib: "Device:C", value: 22p, footprint: "Capacitor_SMD:C_0603_1608Metric"}
+  C4: {lib: "Device:C", value: 1u, footprint: "Capacitor_SMD:C_0603_1608Metric"}
+  R6: {lib: "Device:R", value: 100k, footprint: "Resistor_SMD:R_0603_1608Metric"}
+  J2: {lib: "Connector_Generic:Conn_01x02", value: OUT, footprint: "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical"}
+  J3: {lib: "Connector_Generic:Conn_01x02", value: 9V, footprint: "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical"}
+  C5: {lib: "Device:C", value: 100n, footprint: "Capacitor_SMD:C_0603_1608Metric"}
+  TP1: {lib: "Connector:TestPoint", value: VREF, dnp: true}
+nets:
+  +9V: [J3.1, R1.1, R2.1, U1.8, C5.1]
+  GND: [J3.2, J1.2, R3.2, C2.2, U1.4, C5.2, J2.2, R6.2]
+  MIC: [J1.1, R1.2, C1.1]
+  VREF: [R2.2, R3.1, C2.1, U1.3, U1.5, TP1.1]
+  N1: [C1.2, R4.1]
+  INV: [R4.2, U1.2, R5.1, C3.1]
+  AMP: [U1.1, R5.2, C3.2, C4.1]
+  OUT: [C4.2, R6.1, J2.1]
+  BUF: [U1.6, U1.7]
+power_flags: [+9V, GND]

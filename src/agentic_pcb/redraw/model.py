@@ -190,6 +190,7 @@ class Design:
     all_libs: dict = field(default_factory=dict)             # every embedded library symbol of the source
     version: str = "20260306"
     generator_version: str = "10.0"
+    from_netlist: bool = False                               # built from a netlist or description: no source drawing
 
     @property
     def root(self) -> SheetModel:

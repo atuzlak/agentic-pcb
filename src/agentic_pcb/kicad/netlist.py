@@ -78,6 +78,41 @@ def read_xml(path: Path) -> Netlist:
     return nl
 
 
+def write_xml(nl: Netlist, path: Path) -> None:
+    """A netlist as a file that ``read_xml`` reads back (only what the comparison uses)."""
+    root = ET.Element("export", version="E")
+    comps = ET.SubElement(root, "components")
+    for ref, c in nl.components.items():
+        e = ET.SubElement(comps, "comp", ref=ref)
+        ET.SubElement(e, "value").text = c.value
+        if c.footprint:
+            ET.SubElement(e, "footprint").text = c.footprint
+        fs = ET.SubElement(e, "fields")
+        for k, v in c.fields.items():
+            ET.SubElement(fs, "field", name=k).text = v
+        lib, _, part = c.lib.partition(":")
+        ET.SubElement(e, "libsource", lib=lib, part=part)
+        for f in c.flags:
+            ET.SubElement(e, "property", name=f)
+        if c.sheet_file:
+            ET.SubElement(e, "property", name="Sheetfile", value=c.sheet_file)
+        ET.SubElement(e, "sheetpath", names=c.sheet, tstamps="/")
+        ET.SubElement(e, "tstamps").text = c.tstamps
+        us = ET.SubElement(e, "units")
+        for uname, pins in c.units.items():
+            ps = ET.SubElement(ET.SubElement(us, "unit", name=uname), "pins")
+            for num in pins:
+                ET.SubElement(ps, "pin", num=num)
+    nets = ET.SubElement(root, "nets")
+    for i, (name, nodes) in enumerate(nl.nets.items(), start=1):
+        e = ET.SubElement(nets, "net", code=str(i), name=name, **{"class": nl.net_class.get(name, "Default")})
+        for ref, pin, ptype in nodes:
+            ET.SubElement(e, "node", ref=ref, pin=pin, pintype=ptype)
+    ET.indent(root)
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    ET.ElementTree(root).write(path, encoding="utf-8", xml_declaration=True)
+
+
 def load(src: Path, work: Path) -> Netlist:
     """Netlist of a schematic (exported into ``work``), or of an exported .xml netlist file."""
     src = Path(src)

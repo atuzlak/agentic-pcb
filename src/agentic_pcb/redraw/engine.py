@@ -19,7 +19,7 @@ from pathlib import Path
 
 from .. import netlist_equivalence as neq
 from ..kicad import netlist as knl
-from . import source, sx, write
+from . import circuit, library, source, sx, write
 from .draw import Frame, Group, Label, Note, Pend, label_rect
 from .layout import SheetLayout
 from .model import CHAR, G, L, R, Design, Net, SheetModel
@@ -282,7 +282,13 @@ class Engine:
 
 
 def redraw(src_root: Path, out_dir: Path, opts: dict | None = None, verify: bool = True) -> Result:
-    """Redraw the project of ``src_root`` into ``out_dir`` (same file names)."""
+    """Draw the circuit of ``src_root`` into ``out_dir``.
+
+    ``src_root`` is the root ``.kicad_sch`` of a project (redrawn under the same file names), a KiCad
+    XML netlist, or a circuit description in JSON or YAML (``circuit.DESCRIPTION``); the last two
+    need no drawing, their symbols come from the KiCad libraries. With ``verify`` the netlist of
+    the new files is compared with the circuit that went in (``Result.equivalent``).
+    """
     src_root, out_dir = Path(src_root).resolve(), Path(out_dir).resolve()
     if out_dir == src_root.parent:
         raise source.SourceError("the output folder must not be the source folder")
@@ -290,8 +296,20 @@ def redraw(src_root: Path, out_dir: Path, opts: dict | None = None, verify: bool
     out_dir.mkdir(parents=True, exist_ok=True)
     work = out_dir / ".redraw"
     work.mkdir(exist_ok=True)
-    ref_nl = knl.load(src_root, work / "source")
-    design = source.load(src_root, work / "source", netlist=ref_nl)
+    if circuit.is_circuit_file(src_root):
+        design, ref_nl, project = from_circuit(src_root, None, out_dir, opts)
+    else:
+        ref_nl = knl.load(src_root, work / "source")
+        try:
+            design = source.load(src_root, work / "source", netlist=ref_nl)
+            project = lambda: copy_project(src_root, out_dir)            # noqa: E731
+        except source.SourceError as e:
+            if "not supported yet" not in str(e) or not opts.get("flatten", True):
+                raise
+            # a hierarchy the engine cannot keep: drawn from its netlist, one sheet per sheet instance
+            design, _, project = from_circuit(work / "source" / (src_root.stem + ".netlist.xml"), src_root, out_dir, opts)
+            design.warnings.append(f"{e}: drawn from the netlist with one sheet per sheet instance; symbols have new "
+                                   "uuids, frames and notes of the source are not kept")
     changes = source.tidy_title_block(design, replace=opts.get("text_replace"),
                                       drop_comments=tuple(opts.get("drop_comments", ())))
     eng = Engine(design, opts)
@@ -303,7 +321,7 @@ def redraw(src_root: Path, out_dir: Path, opts: dict | None = None, verify: bool
     tree, st = eng.root_sheet()
     write.save(tree, res.out_root)
     res.sheets["/"] = st
-    copy_project(src_root, out_dir)
+    project()
     res.warnings = list(design.warnings) + changes
     for name, st in res.sheets.items():
         res.warnings += [f"{name}: {w}" for w in st.get("shorts", []) + st.get("warnings", [])]
@@ -318,6 +336,105 @@ def redraw(src_root: Path, out_dir: Path, opts: dict | None = None, verify: bool
         res.comparison = neq.compare(ref_nl, new_nl)
         (work / "netlist_equivalence.md").write_text(neq.markdown(res.comparison, str(src_root), str(res.out_root)))
     return res
+
+
+def embedded_symbols(sch_root: Path) -> dict:
+    """Every library symbol the sheets of a project embed, by lib_id."""
+    out: dict = {}
+    todo, seen = [Path(sch_root)], set()
+    while todo:
+        f = todo.pop(0)
+        if f in seen or not f.is_file():
+            continue
+        seen.add(f)
+        tree = sx.parse_file(f)
+        ls = sx.first(tree, "lib_symbols")
+        libs = {str(n[1]): n for n in sx.children(ls, "symbol")} if ls else {}
+        for n in sx.children(tree, "symbol"):
+            lib_id = str(sx.value(n, "lib_id", ""))
+            node = libs.get(str(sx.value(n, "lib_name") or lib_id))
+            if node is None or lib_id in out:
+                continue
+            node = sx.clone(node)
+            old, new = str(node[1]).split(":")[-1], lib_id.split(":")[-1]
+            node[1] = sx.Q(lib_id)
+            if old != new:
+                for sub in sx.children(node, "symbol"):
+                    if str(sub[1]).startswith(old + "_"):
+                        sub[1] = sx.Q(new + str(sub[1])[len(old):])
+            out[lib_id] = node
+        for n in sx.children(tree, "sheet"):
+            props = {str(p[1]): str(p[2]) for p in sx.children(n, "property") if len(p) > 2}
+            if props.get("Sheetfile"):
+                todo.append(f.parent / props["Sheetfile"])
+    return out
+
+
+def from_circuit(path: Path, sch_root: Path | None, out_dir: Path, opts: dict):
+    """Design, reference netlist and the function that writes the project files, for a netlist
+    or a circuit description. ``sch_root``: the project the netlist was exported from, if any."""
+    c = circuit.load(path)
+    extra = [Path(p) for p in opts.get("symbols") or []] + list(c.symbols)
+    libs = library.SymbolLibs(extra, embedded_symbols(sch_root) if sch_root else None)
+    o = dict(opts)
+    if sch_root is not None:
+        o["name"] = sch_root.stem
+        o["rail_libs"], flagged = source.power_hints(sch_root, c.reference)
+        o["power_flags"] = flagged + [n for n in opts.get("power_flags") or [] if n not in flagged]
+    design = circuit.to_design(c, libs, o)
+    ref = out_dir / ".redraw" / "source" / (design.name + ".netlist.xml")
+    if sch_root is None:
+        ref.parent.mkdir(parents=True, exist_ok=True)
+        if Path(path).suffix.lower() == ".xml":
+            shutil.copyfile(path, ref)
+        else:
+            knl.write_xml(c.reference, ref)
+
+    def project() -> None:
+        if sch_root is not None:
+            copy_project(sch_root, out_dir)
+        else:
+            write_project(design, c, libs, out_dir, opts)
+    return design, c.reference, project
+
+
+DEFAULT_CLASS = {"bus_width": 12, "clearance": 0.2, "diff_pair_gap": 0.25, "diff_pair_via_gap": 0.25,
+                 "diff_pair_width": 0.2, "line_style": 0, "microvia_diameter": 0.3, "microvia_drill": 0.1,
+                 "name": "Default", "pcb_color": "rgba(0, 0, 0, 0.000)", "priority": 2147483647,
+                 "schematic_color": "rgba(0, 0, 0, 0.000)", "track_width": 0.2, "tuning_profile": "",
+                 "via_diameter": 0.6, "via_drill": 0.3, "wire_width": 6}
+
+
+def write_project(design: Design, c, libs, out_dir: Path, opts: dict) -> None:
+    """Project file and library table for a design that has no source project."""
+    pro = out_dir / (design.name + ".kicad_pro")
+    base = opts.get("project")
+    data = json.loads(Path(base).read_text()) if base else {"meta": {"version": 3}}
+    data.setdefault("meta", {})["filename"] = pro.name
+    if c.net_class_of:
+        ns = data.setdefault("net_settings", {})
+        classes = ns.setdefault("classes", [])
+        have = {k.get("name") for k in classes}
+        default = next((k for k in classes if k.get("name") == "Default"), DEFAULT_CLASS)
+        for i, cls in enumerate(sorted(set(c.net_class_of.values()) - have)):
+            # membership comes from the netlist; the rules of the class are not in it and start as the default's
+            classes.append({**default, "name": cls, "priority": i})
+        pats = ns.setdefault("netclass_patterns", [])
+        done = {(p.get("netclass"), p.get("pattern")) for p in pats}
+        pats += [{"netclass": cls, "pattern": net} for net, cls in c.net_class_of.items() if (cls, net) not in done]
+    pro.write_text(json.dumps(data, indent=2) + "\n")
+    extra = libs.extra_files()
+    if extra:
+        rows = []
+        for nick, f in sorted(extra.items()):
+            dst = out_dir / "lib" / f.name
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            if f.is_dir():
+                shutil.copytree(f, dst, dirs_exist_ok=True)
+            else:
+                shutil.copyfile(f, dst)
+            rows.append(f'\t(lib (name "{nick}")(type "KiCad")(uri "${{KIPRJMOD}}/lib/{f.name}")(options "")(descr ""))')
+        (out_dir / "sym-lib-table").write_text("(sym_lib_table\n\t(version 7)\n" + "\n".join(rows) + "\n)\n")
 
 
 def copy_project(src_root: Path, out_dir: Path) -> None:

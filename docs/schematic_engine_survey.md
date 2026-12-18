@@ -69,6 +69,25 @@ nothing but 200 power symbols, no wires, no labels. It is a memory benchmark, an
 that an empty drawing has nothing to object to, not that the generator draws readable schematics.
 Its generated ESP32-C6 example scores 57 with 0 wired pins and 76 label-only pins.
 
+## Milestone 2: symbols for a circuit without a drawing (checked 2026-12-18)
+
+Question: for netlist-only input the engine needs each symbol from the KiCad libraries, in the form
+a schematic embeds it (derived symbols resolved), and a placed-symbol node with all fields. Does a
+permissively licensed tool already do that for KiCad 10?
+
+| Tool | What it has for this step | Why not used |
+|---|---|---|
+| kicad-sch-api 0.5.6 (MIT; wheel downloaded and read as data, not installed or run) | a library cache that resolves `extends` (`library/cache.py`), symbol placement by coordinates | writes file version 20250114 (KiCad 9) from its own object model, so symbols cannot be handed to our writer as they stand; depends on sexpdata, pydantic, mcp, fastmcp, jinja2; its `cli/netlist.py` only exports netlists through kicad-cli, it does not read one |
+| schematizer 0.3.0 (MIT), SKiDL 3.0.0 | take symbols from the libraries while generating | as in Milestone 1: KiCad 9 format, drawing not acceptable; SKiDL pulls in a GPL dependency |
+| kicad-cli 10.0.9 | `sym export svg`, `sym upgrade` | no command that embeds or flattens a library symbol; KiCad 10 has no schematic API |
+
+Decision: own loader, `src/agentic_pcb/redraw/library.py` (about 200 lines, no new dependency). It
+reads only the wanted symbol out of a library file, resolves `extends` by KiCad's rule (an empty
+mandatory field is inherited, other fields replace or are added, unit names follow the derived
+symbol) and keeps KiCad's own text, so the embedded copy is the library's. Checked by KiCad
+itself: ERC reports no `lib_symbol_mismatch` for the 417 parts of bass-interface drawn from its
+netlist alone, and the netlist comparison includes library name, pin types and units of every part.
+
 ## Consequences
 
 - Own engine, kept small: read the circuit, place by pin side and signal flow, wire, label the rest,

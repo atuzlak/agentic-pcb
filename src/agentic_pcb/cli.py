@@ -194,17 +194,35 @@ def cmd_readability(a):
 
 
 def cmd_redraw(a):
-    from .redraw import engine, proof
+    from .redraw import circuit, engine, proof
+    if a.describe:
+        print(circuit.DESCRIPTION, end="")
+        return 0
+    if not a.schematic or not a.out_dir:
+        print("agentic-pcb redraw: a source and an output folder are needed", file=sys.stderr)
+        return 2
     opts = {"route": not a.no_route, "drop_comments": tuple(a.drop_comment or ()),
             "text_replace": dict(r.split("=", 1) for r in a.replace or [])}
+    if a.symbols:
+        opts["symbols"] = list(a.symbols)
+    if a.power_flag:
+        opts["power_flags"] = list(a.power_flag)
+    if a.name:
+        opts["name"] = a.name
+    if a.project:
+        opts["project"] = a.project
     src, out = Path(a.schematic), Path(a.out_dir)
-    res = engine.redraw(src, out, opts)
-    d = proof.prove(src.resolve(), res, render=not a.no_render)
+    try:
+        res = engine.redraw(src, out, opts)
+    except (circuit.CircuitError, engine.library.LibraryError, engine.source.SourceError) as ex:
+        print(f"agentic-pcb redraw: {ex}", file=sys.stderr)
+        return 2
+    d = proof.prove(src.resolve(), res, render=not a.no_render, erc_reference=a.erc_reference)
     print(f"netlist: {d['netlist']}")
     print(f"ERC errors {sum(d['erc']['source']['error'].values())} -> {sum(d['erc']['redrawn']['error'].values())}"
           f", new: {d['erc']['new_errors'] or 'none'}")
     for k, (x, y) in d["score"].items():
-        print(f"readability {k}: {x:.1f} -> {y:.1f}")
+        print(f"readability {k}: {'-' if x is None else format(x, '.1f')} -> {y:.1f}")
     print(f"report: {out / '.redraw' / 'redraw_report.md'}")
     print("PASS" if d["ok"] else "FAIL: the redrawn schematic is not accepted")
     return 0 if d["ok"] else 1
@@ -357,12 +375,23 @@ def main(argv=None):
     p.add_argument("--no-render", action="store_true")
     p.add_argument("--tiles", type=int, default=2)
     p = add("redraw", cmd_redraw, "redraw a KiCad schematic with wires, framed blocks and sheet pins; proves it is the same circuit")
-    p.add_argument("schematic", help="root .kicad_sch of the source project (not modified)")
-    p.add_argument("out_dir", help="folder for the redrawn project (not the source folder)")
+    p.add_argument("schematic", nargs="?", help="root .kicad_sch of the source project (not modified), a KiCad XML "
+                                                "netlist, or a circuit description (.json, .yaml)")
+    p.add_argument("out_dir", nargs="?", help="folder for the redrawn project (not the source folder)")
     p.add_argument("--no-render", action="store_true")
     p.add_argument("--no-route", action="store_true", help="labels instead of routed wires for open connections")
     p.add_argument("--drop-comment", action="append", metavar="REGEX", help="remove matching title-block comments")
     p.add_argument("--replace", action="append", metavar="OLD=NEW", help="replace text in notes and title blocks")
+    p.add_argument("--symbols", action="append", metavar="PATH", help="netlist or description: a symbol library "
+                   "file or folder besides the installed KiCad libraries (repeatable)")
+    p.add_argument("--power-flag", action="append", metavar="NET", help="netlist or description: put a PWR_FLAG on "
+                   "this net (repeatable); 'auto' = on every supply that no pin drives")
+    p.add_argument("--name", help="netlist or description: project name (default: from the input)")
+    p.add_argument("--project", metavar="FILE", help="netlist or description: a .kicad_pro to start the project "
+                   "file from (net classes, rules)")
+    p.add_argument("--erc-reference", metavar="JSON", help="ERC report whose errors are accepted (default: the "
+                   "source drawing; none for a netlist or description)")
+    p.add_argument("--describe", action="store_true", help="print the circuit description format and exit")
     add("doctor", cmd_doctor, "check the local setup (tools, disk, write access)")
     p = add("init", cmd_init, "create a project from a profile")
     p.add_argument("dir", nargs="?", default=".")
