@@ -1,0 +1,17 @@
+# Apptainer definition for agentic-pcb benchmark runs on Euler. NOT BUILT (written 2026-12-18).
+# Build on Euler (not locally):   apptainer build apcb-kicad.sif apcb-kicad.def
+# Base: the official KiCad image, pinned by tag; docs/euler.md records what was tested in it
+# (kicad-cli 10.0.9 headless, ngspice 44.2).
+Bootstrap: docker
+From: kicad/kicad:10.0.9
+
+%labels
+    org.agentic-pcb.purpose benchmark-runs
+    org.agentic-pcb.kicad 10.0.9
+
+%environment
+    export LC_ALL=C.UTF-8
+
+%test
+    kicad-cli version
+    ngspice --version | head -n 2
