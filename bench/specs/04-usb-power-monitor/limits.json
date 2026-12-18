@@ -1,0 +1,15 @@
+{
+  "_status": "DRAFT. Devices not chosen yet; the user decides. First proposals, not checked against a built board.",
+  "5.1": {"quantity": "voltage error", "unit": "V", "max_expr": "0.005 * reading_V + 0.010", "condition": "1-24 V, calibrated, 20-30 degC", "verify": "bench"},
+  "5.2": {"quantity": "current error", "unit": "A", "max_expr": "0.01 * reading_A + 0.002", "condition": "10 mA-3 A, zeroed and calibrated, 20-30 degC", "verify": "bench"},
+  "5.3": {"quantity": "voltage drop in the current path", "unit": "mV", "max": 100, "condition": "3 A, terminal to terminal", "verify": "bench"},
+  "5.4": {"quantity": "current reading change with measured voltage", "unit": "mA", "max": 2, "condition": "no load, 1 V to 24 V", "verify": "bench+sim"},
+  "5.5": {"quantity": "noise of the current reading", "unit": "mA RMS", "max": 0.5, "condition": "no load, 12 V, 1000 lines/s", "verify": "bench"},
+  "5.6": {"quantity": "bandwidth of the current measurement", "unit": "Hz", "min": 300, "condition": "-3 dB, 1000 lines/s", "verify": "bench+sim"},
+  "5.7": {"quantity": "line rate", "unit": "1/s", "min": 990, "max": 1010, "condition": "no line missing in 60 s", "verify": "bench"},
+  "5.8": {"quantity": "overload survived", "unit": "-", "condition": "5 A 10 s; 30 V 60 s; -24 V 60 s without device", "verify": "bench"},
+  "5.9": {"quantity": "temperature rise of the hottest component", "unit": "K", "max": 40, "condition": "3 A, 15 min, free air", "verify": "bench"},
+  "5.10": {"quantity": "leakage between instrument and measured path", "unit": "uA", "max": 100, "condition": "0-24 V, no load", "verify": "bench+sim"},
+  "5.11": {"quantity": "drift of the current zero", "unit": "mA", "max": 2, "condition": "15-35 degC", "verify": "bench", "level": "should"},
+  "5.12": {"quantity": "current error at low currents", "unit": "A", "max_expr": "0.01 * reading_A + 0.0005", "condition": "1-100 mA", "verify": "bench", "level": "should"}
+}

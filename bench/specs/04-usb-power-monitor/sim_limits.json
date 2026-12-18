@@ -1,0 +1,11 @@
+{
+  "current_frontend.cir": {
+    "gain_err_pct": {"max": 0.5, "unit": "%", "req": "5.2"},
+    "bw_hz": {"min": 300, "unit": "Hz", "req": "5.6"},
+    "cm_err_ma": {"max": 2, "unit": "mA", "req": "5.4"}
+  },
+  "voltage_frontend.cir": {
+    "gain_err_pct": {"max": 0.3, "unit": "%", "req": "5.1"},
+    "leak_ua": {"max": 100, "unit": "uA", "req": "5.10"}
+  }
+}

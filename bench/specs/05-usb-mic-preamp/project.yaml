@@ -1,0 +1,10 @@
+# DRAFT. Devices not chosen yet; the user decides. Merged into agentic-pcb.yaml by `agentic-pcb init --spec-dir`.
+design:
+  cost: {units: 5, target: 28, hard_limit: 40, currency: CHF}
+  board: {copper_layers: 4, max_outline_mm: [100, 80]}
+  jlcpcb: {max_extended: 12}
+bench:
+  device: usb-mic-preamp
+  level: 5
+  covers: [analog, power]
+  status: draft

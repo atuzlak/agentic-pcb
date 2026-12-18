@@ -1,0 +1,19 @@
+{
+  "_status": "DRAFT. Devices not chosen yet; the user decides. First proposals, not checked against a built board.",
+  "5.1": {"quantity": "equivalent input noise", "unit": "dBu", "max": -125, "condition": "gain 60 dB, 150 ohm, 20 Hz-20 kHz, unweighted", "verify": "bench+sim"},
+  "5.2": {"quantity": "EIN increase with phantom power on", "unit": "dB", "max": 1, "condition": "as 5.1, phantom on", "verify": "bench"},
+  "5.3a": {"quantity": "minimum gain", "unit": "dB", "max": 20.5, "condition": "1 kHz", "verify": "bench+sim"},
+  "5.3b": {"quantity": "maximum gain", "unit": "dB", "min": 59.5, "condition": "1 kHz", "verify": "bench+sim"},
+  "5.4": {"quantity": "frequency response relative to 1 kHz", "unit": "dB", "min": -0.5, "max": 0.5, "condition": "20 Hz-20 kHz, gain 40 and 60 dB", "verify": "bench+sim"},
+  "5.5": {"quantity": "THD+N", "unit": "%", "max": 0.01, "condition": "1 kHz, +4 dBu out, gain 40 dB", "verify": "bench"},
+  "5.6": {"quantity": "maximum output level", "unit": "dBu", "min": 18, "condition": "THD <= 0.1 %, 1 kHz, 10 kohm", "verify": "bench"},
+  "5.7": {"quantity": "common-mode rejection", "unit": "dB", "min": 60, "condition": "1 kHz, gain 40 dB", "verify": "bench"},
+  "5.8a": {"quantity": "phantom voltage, open circuit", "unit": "V", "min": 44, "max": 52, "condition": "at each pin through its feed resistor", "verify": "bench+sim"},
+  "5.8b": {"quantity": "phantom voltage at each pin, 7 mA total", "unit": "V", "min": 20, "max": 28.5, "condition": "3.5 mA per pin through the 6.8 kohm feed resistors", "verify": "bench+sim"},
+  "5.9": {"quantity": "discrete tones at the output", "unit": "dBu", "max": -100, "condition": "20 Hz-20 kHz, gain 40 dB, phantom on and off", "verify": "bench"},
+  "5.10": {"quantity": "power-on/off click at the output", "unit": "dBu peak", "max": -20, "condition": "gain 40 dB, input terminated", "verify": "bench"},
+  "5.11": {"quantity": "phantom fault survived", "unit": "-", "condition": "10 shorts per pin, 10 hot plugs of a 150 ohm source", "verify": "bench"},
+  "5.12": {"quantity": "supply current", "unit": "mA", "max": 400, "condition": "including power-up, phantom loaded, +18 dBu out", "verify": "bench"},
+  "5.13": {"quantity": "common-mode rejection", "unit": "dB", "min": 70, "condition": "1 kHz; >= 60 dB at 10 kHz", "verify": "bench", "level": "should"},
+  "5.14": {"quantity": "equivalent input noise", "unit": "dBu", "max": -127, "condition": "as 5.1", "verify": "bench+sim", "level": "should"}
+}

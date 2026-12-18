@@ -1,0 +1,15 @@
+{
+  "preamp_noise.cir": {
+    "ein_150r_dbu": {"max": -125, "unit": "dBu", "req": "5.1"}
+  },
+  "preamp_gain.cir": {
+    "gain_min_db": {"max": 20.5, "unit": "dB", "req": "5.3"},
+    "gain_max_db": {"min": 59.5, "unit": "dB", "req": "5.3"},
+    "fr_20hz_db": {"min": -0.5, "unit": "dB", "req": "5.4"},
+    "fr_20khz_db": {"min": -0.5, "unit": "dB", "req": "5.4"}
+  },
+  "phantom.cir": {
+    "v_open": {"min": 44, "max": 52, "unit": "V", "req": "5.8"},
+    "v_7ma": {"min": 20, "max": 28.5, "unit": "V", "req": "5.8"}
+  }
+}
