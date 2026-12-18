@@ -10,7 +10,9 @@ Living plan of agentic-pcb. The original plan (milestones M0–M4) is `docs/fram
 
 ## In progress (paused at the usage limit; resumed one agent at a time)
 - **Redraw engine, milestone 2:** netlist input for new designs, smaller sheets, tidy top sheet, small circuits at the pins of MCUs and codecs.
-- **Framework to the first end-to-end run:** run driver, replay test without model cost, second profile (`mcu-board`), draft benchmark specs, Euler harness, engine in the schematic phase. Model runs go through the Agent SDK or the API (the plan's API credits cover these, not Claude Code).
+- **Framework to the first end-to-end run:** run driver, replay test without model cost, device-type profiles on top of `general`, draft benchmark specs, Euler harness, engine in the schematic phase. Model runs go through the Agent SDK or the API (the plan's API credits cover these, not Claude Code).
+
+- **General profile (done 2026-12-18):** `profiles/general` is the default for `init`; its SPEC template has no device-type assumptions. Open: cost limits and layer count from the project/SPEC so the cost and stackup checks can gate it.
 
 ## Next
 1. **Proven sub-circuit library.** Blocks that are known to work, so agents reuse them instead of inventing them, with every AI agent (no training).

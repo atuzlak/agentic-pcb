@@ -55,7 +55,7 @@ Needs KiCad 10 or newer (`kicad-cli`), ngspice and poppler (`pdftoppm`) for the 
 ## Quick start
 
 ```sh
-agentic-pcb init my-board            # project file, SPEC.md template, AGENTS.md, CLAUDE.md, .mcp.json
+agentic-pcb init my-board            # general profile (any device); --profile mixed-signal-audio for the audio reference
 cd my-board && $EDITOR SPEC.md
 agentic-pcb start                    # toolchain gate, freezes SPEC.md, records the run configuration
 agentic-pcb ready                    # -> architecture
@@ -146,7 +146,7 @@ the agent (and spends credits) only with `--execute`. Templates: `src/agentic_pc
 
 ```
 src/agentic_pcb/   engine, checks, readability metrics, budget, recorder, launcher, MCP server
-profiles/          mixed-signal-audio: phases, toolchain policy, spec template, limits schema, rules, prompts
+profiles/          general (default, any small device) and mixed-signal-audio (bass-interface reference): phases, toolchain policy, spec template, limits schema, rules, prompts
 variants/          default, baseline-bass-interface, cross-vendor-review, low-cost, benchmark arms
 agents/            role templates (the reviewer includes the visual schematic review)
 integrations/      Claude Code plugin; MCP notes

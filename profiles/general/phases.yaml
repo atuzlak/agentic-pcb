@@ -1,0 +1,60 @@
+# Phase graph and gate checks of the general profile (no device-type assumptions).
+# Placeholders: {schematic} {pcb} {kicad_project} {sim} come from the project file's `paths`.
+# Open (see docs/roadmap.md): cost limits and layer count from the project/SPEC instead of fixed values,
+# so the cost_summary and board_stackup checks can gate this profile too; until then the reviewer checks them.
+
+phases:
+  architecture:
+    agent: architect
+    deps: []
+    checks:
+      - check: nonempty
+        paths: [docs/00_assumptions.md, docs/toolchain.md, docs/01_block_diagram.md, docs/02_architecture.md, DECISIONS.md]
+      - {check: kicad_version, min_major: 10}
+
+  schematic:
+    agent: schematic
+    deps: [architecture]
+    checks:
+      - {check: exists, id: schematic_file, paths: ["{schematic}"], name: "schematic file exists"}
+      - {check: exists, id: project_file, paths: ["{kicad_project}"], name: "KiCad project file exists"}
+      - {check: nonempty, paths: [docs/04_schematic_notes.md]}
+      - {check: erc}
+
+  pcb:
+    agent: layout
+    deps: [schematic]
+    checks:
+      - {check: nonempty, paths: [docs/05_layout_notes.md]}
+      - {check: drc}
+
+  firmware:
+    agent: firmware
+    deps: [schematic]
+    checks:
+      - {check: firmware, dir: firmware}
+
+  jlcpcb:
+    agent: release
+    deps: [pcb]
+    checks:
+      - {check: nonempty, paths: [jlcpcb/order_settings.md, jlcpcb/cost_estimate.md]}
+      - {check: jlcpcb_package, dir: jlcpcb, max_extended: 15}
+
+  docs:
+    agent: docs
+    deps: [jlcpcb, firmware]
+    checks:
+      - check: nonempty
+        paths: [docs/09_assembly_guide.md, docs/10_test_plan.md, docs/11_risks.md, README.md,
+                docs/cost_summary.json, docs/cost_summary.md]
+      - check: glob_count
+        pattern: "renders/*.png"
+        min_count: 2
+        show_count: true
+        name: "at least 2 renders in renders/"
+
+  final:
+    agent: reviewer
+    deps: [docs]
+    include: [architecture, schematic, pcb, firmware, jlcpcb, docs]

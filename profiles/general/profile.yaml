@@ -1,0 +1,16 @@
+# Profile: any small electronic device on one PCB, KiCad 10+, JLCPCB assembly. The default profile.
+# Device-type profiles (e.g. mixed-signal-audio) add type-specific requirements and checks on top.
+name: general
+description: any small electronic device on one PCB (2 or 4 layers), KiCad 10+, JLCPCB PCBA; no device-type assumptions
+default_variant: default
+spec_template: spec_template.md
+limits_schema: limits.schema.json
+toolchain_policy: toolchain.yaml
+paths:                       # defaults; the project file overrides them
+  kicad_project: hardware/board.kicad_pro
+  schematic: hardware/board.kicad_sch
+  pcb: hardware/board.kicad_pcb
+  sim: sim
+freeze:
+  on_start: [SPEC.md, agentic-pcb.yaml]
+roles: [architect, schematic, layout, firmware, release, docs, reviewer]

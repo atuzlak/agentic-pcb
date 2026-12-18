@@ -366,7 +366,7 @@ def main(argv=None):
     add("doctor", cmd_doctor, "check the local setup (tools, disk, write access)")
     p = add("init", cmd_init, "create a project from a profile")
     p.add_argument("dir", nargs="?", default=".")
-    p.add_argument("--profile", default="mixed-signal-audio")
+    p.add_argument("--profile", default="general")
     p.add_argument("--variant-name", default="default")
     p.add_argument("--force", action="store_true")
     add("mcp", cmd_mcp, "serve the same functions over MCP (stdio)")
