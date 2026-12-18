@@ -130,6 +130,9 @@ class Project:
             python = str(proj_root / python)
         paths = {**profile.get("paths", {}), **raw.get("paths", {})}
         b = Path(build).resolve() if build else rel("build", "build")
+        unknown = sorted(set(raw.get("gates") or {}) - set(phases))
+        if unknown:
+            raise ValueError(f"{cfg_path}: gates for unknown phase(s) {', '.join(unknown)} (phases: {', '.join(phases)})")
         return cls(config_path=cfg_path, root=proj_root, build=b, state_dir=rel("state_dir", ".agentic-pcb"),
                    reviews=(proj_root / raw.get("reviews", "reviews")), python=python, paths=paths,
                    profile_dir=prof_dir, profile=profile, phases=phases, variant=var, raw=raw)
@@ -151,6 +154,9 @@ class Project:
         remove = set(g.get("remove", []))
         checks = [c for c in checks if c.get("check") not in remove and c.get("id") not in remove]
         checks += [dict(c) for c in g.get("add", [])]
+        # gates of this device from the project file (e.g. the simulation limits of its spec): added only,
+        # after the variant, so a variant cannot drop them; the project file is frozen when the run starts
+        checks += [dict(c) for c in ((self.raw.get("gates") or {}).get(phase) or {}).get("add", [])]
         checks = [self.with_project_values(c) for c in checks]
         for c in checks:                    # the variant is the experiment knob: its options win
             c.update({k: v for k, v in self.variant.check_options.get(c.get("check"), {}).items() if k != "check"})

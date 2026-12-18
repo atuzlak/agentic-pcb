@@ -94,7 +94,8 @@ class Engine:
         run_id = Recorder.new_id()
         self.rec = Recorder(self.p.state_dir, run_id)
         self.state.start_run(run_id, {"variant": self.p.variant.name, "toolchain_ok": True})
-        for rel in self.p.profile.get("freeze", {}).get("on_start", []):
+        # the profile's list plus the project's own (`freeze:` in the project file, e.g. the files of its spec)
+        for rel in list(self.p.profile.get("freeze", {}).get("on_start", [])) + list(self.p.raw.get("freeze") or []):
             rel = ctx.fmt(rel)
             if (self.p.root / rel).is_file():
                 self.frozen.freeze(rel, "start", now())

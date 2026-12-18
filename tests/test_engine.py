@@ -265,3 +265,32 @@ def test_a_role_or_variant_named_like_a_folder_of_the_project_is_still_found(tmp
     prof.write_text(prof.read_text() + "roles: [docs, firmware]\n")
     conf = run_config(Engine(Project.load(config=cfg)))
     assert {"agents/docs.md", "agents/firmware.md", "agents/reviewer.md"} <= set(conf["prompt_sha256"])
+
+
+def test_spec_files_are_frozen_and_the_specs_simulation_limits_gate_the_schematic(tmp_path):
+    """`init --spec-dir`: the files of the spec are frozen at start, and gates listed in the spec's
+    project.yaml are added to the phase after the variant's (a variant cannot drop them)."""
+    from agentic_pcb.cli import main
+    from conftest import REPO
+    root = tmp_path / "board"
+    assert main(["init", str(root), "--spec-dir", str(REPO / "bench/specs/05-usb-mic-preamp"),
+                 "--variant-name", "baseline-bass-interface"]) == 0
+    p = Project.load(config=root / "agentic-pcb.yaml")
+    assert p.raw["freeze"] == ["spec/acceptance.md", "spec/limits.json", "spec/sim_limits.json"]
+    sims = [c for c in p.gate_checks("schematic") if c["check"] == "ngspice_meas"]
+    assert sims == [{"check": "ngspice_meas", "sim_dir": "{sim}", "limits": "spec/sim_limits.json", "min_decks": 3}]
+    assert [c["check"] for c in p.gate_checks("schematic")][-1] == "ngspice_meas"       # after the variant's gates
+    p.variant.require_toolchain_gate = False
+    e = Engine(p)
+    e.p.profile.pop("toolchain_policy", None)
+    ok, _ = e.start(offline=True)
+    assert ok and {"SPEC.md", "agentic-pcb.yaml", "spec/limits.json", "spec/sim_limits.json",
+                   "spec/acceptance.md"} <= set(e.frozen.data)
+    (root / "spec" / "sim_limits.json").write_text("{}\n")                               # an agent loosens the limits
+    ok, msg = e.done("architecture")
+    assert not ok and "frozen files changed" in msg and "spec/sim_limits.json" in msg
+    # a gate for a phase that does not exist is an error, not silently nothing
+    cfg = root / "agentic-pcb.yaml"
+    cfg.write_text(cfg.read_text().replace("  schematic:\n    add:", "  schematics:\n    add:"))
+    with pytest.raises(ValueError, match="unknown phase"):
+        Project.load(config=cfg)

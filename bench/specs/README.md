@@ -40,9 +40,10 @@ agentic-pcb run --execute       # starts agent sessions; agents that call a mode
 ```
 
 `init --spec-dir` copies `SPEC.md` to the project root, the other files to `spec/`, and merges
-`project.yaml` into `agentic-pcb.yaml`. `SPEC.md` and `agentic-pcb.yaml` (with the cost and board limits)
-are frozen when the run starts. Not implemented yet: freezing the files in `spec/`, and adding the `ngspice_meas` gate with
-`spec/sim_limits.json` from the project file (today a variant has to add it).
+`project.yaml` into `agentic-pcb.yaml`. `SPEC.md`, `agentic-pcb.yaml` (with the cost and board limits)
+and the files in `spec/` are frozen when the run starts: a phase cannot be marked done after one of them
+changed. A `gates:` block in `project.yaml` adds gates of the device to a phase; levels 4 and 5 use it to
+run the ngspice decks against `spec/sim_limits.json` in the schematic phase.
 
 ## Open points for the user
 

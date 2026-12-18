@@ -3,6 +3,11 @@ design:
   cost: {units: 5, target: 28, hard_limit: 40, currency: CHF}
   board: {copper_layers: 4, max_outline_mm: [100, 80]}
   jlcpcb: {max_extended: 12}
+# the simulation limits of this spec gate the schematic phase (decks and .meas names: sim_limits.json)
+gates:
+  schematic:
+    add:
+      - {check: ngspice_meas, sim_dir: "{sim}", limits: spec/sim_limits.json, min_decks: 3}
 bench:
   device: usb-mic-preamp
   level: 5

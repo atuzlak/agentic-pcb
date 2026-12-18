@@ -284,6 +284,10 @@ def cmd_init(a):
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(f, dst)
             made.append(str(dst.relative_to(root)))
+        # the limits and acceptance tests of the spec are inputs like SPEC.md: frozen when the run starts
+        spec_files = [m for m in made if m.startswith("spec/")]
+        if spec_files:
+            extra["freeze"] = list(dict.fromkeys(list(extra.get("freeze") or []) + spec_files))
     design = extra.pop("design", None) or (load_yaml(prof / "design_defaults.yaml")
                                            if (prof / "design_defaults.yaml").is_file() else None)
     if design:
