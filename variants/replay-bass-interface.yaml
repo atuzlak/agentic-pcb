@@ -1,0 +1,22 @@
+# Replay of the bass-interface reference design through the run driver, without any model:
+# the gates of the reference run (baseline-bass-interface), every role played by the replay agent
+# (adapters/replay.py), which copies the recorded files of each phase (bench/replay/bass-interface.yaml).
+# Two failures are injected on purpose so that both retry paths run: one attempt that fails its gate and
+# one review that fails. Proves the loop, not the model; see docs/replay.md.
+extends: baseline-bass-interface
+name: replay-bass-interface
+description: bass-interface v1 replayed by the replay agent (no model); two injected failures
+require_toolchain_gate: true
+git_snapshots: true
+max_attempts: 3
+roles:
+  default:  {agent: replay}
+  reviewer: {agent: replay}
+replay:
+  manifest: bench/replay/bass-interface.yaml
+  inject:
+    - {phase: schematic, attempt: 1, omit: [docs/04_schematic_notes.md]}    # gate fails once
+    - {phase: jlcpcb, attempt: 1, review: FAIL}                              # review fails once
+  synthetic_usd_per_session: 0        # set > 0 together with budget_usd_per_run to exercise pause and resume
+driver:
+  max_parallel: 2

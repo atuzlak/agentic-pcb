@@ -75,19 +75,30 @@ class ReplayAgent(Agent):
     def files(self, phase: str) -> tuple[list[tuple[Path, str]], list[str]]:
         """(source file, relative path) of everything the phase copies; and the manifest entries not found."""
         spec = (self.manifest.get("phases") or {}).get(phase) or {}
+        skip = list(spec.get("exclude") or []) + list(spec.get("link") or [])
         out, missing, seen = [], [], set()
+
+        def add(f: Path):
+            rel = f.relative_to(self.source).as_posix()
+            if rel not in seen and not _match(rel, skip):
+                seen.add(rel)
+                out.append((f, rel))
+
         for pat in spec.get("copy") or []:
             hits = sorted(self.source.glob(pat)) if any(c in pat for c in "*?[") else [self.source / pat]
             hits = [h for h in hits if h.exists()]
             if not hits:
                 missing.append(pat)
             for h in hits:
-                for f in (sorted(x for x in h.rglob("*") if x.is_file()) if h.is_dir() else [h]):
-                    rel = f.relative_to(self.source).as_posix()
-                    if rel in seen or _match(rel, spec.get("exclude")) or _match(rel, spec.get("link")):
-                        continue
-                    seen.add(rel)
-                    out.append((f, rel))
+                if not h.is_dir():
+                    add(h)
+                    continue
+                for base, dirs, names in os.walk(h):        # excluded folders are not entered (large caches)
+                    b = Path(base)
+                    dirs[:] = sorted(d for d in dirs
+                                     if not _match((b / d).relative_to(self.source).as_posix() + "/_", skip))
+                    for n in sorted(names):
+                        add(b / n)
         return out, missing
 
     def usage(self) -> dict:
@@ -158,3 +169,67 @@ class ReplayAgent(Agent):
             lines += ["", "- blocker: the gate checks of this phase fail (list above)."]
         lines += ["", f"VERDICT: {verdict}"]
         return Result(ok=True, text="\n".join(lines) + "\n", meta={"injected": bool(forced)})
+
+
+# ---------------------------------------------------------------------- a fresh project for a replay
+def init_project(manifest_path, source, dest, variant: str | None = None) -> Path:
+    """Create the project a replay runs in: project file from the manifest's ``project`` block, the run's
+    inputs (SPEC.md) from the source, a git repository for the per-attempt commits. Returns the project file."""
+    import subprocess
+    manifest_path, source, dest = Path(manifest_path).resolve(), Path(source).resolve(), Path(dest).resolve()
+    m = yaml.safe_load(manifest_path.read_text()) or {}
+    proj = dict(m.get("project") or {})
+    if not source.is_dir():
+        raise FileNotFoundError(f"replay source not found: {source}")
+    if dest.exists() and any(dest.iterdir()):
+        raise FileExistsError(f"{dest} is not empty")
+    dest.mkdir(parents=True, exist_ok=True)
+    cfg = {"profile": proj.get("profile", "general"), "variant": variant or proj.get("variant"), "build": "build"}
+    py = proj.pop("python_in_source", None)
+    if py and (source / py).exists():
+        cfg["python"] = str(source / py)
+    if proj.get("paths"):
+        cfg["paths"] = proj["paths"]
+    (dest / "agentic-pcb.yaml").write_text(
+        f"# Replay project of '{m.get('name', source.name)}': the recorded files are copied phase by phase by the\n"
+        "# replay agent of agentic-pcb. No model is involved.\n" + yaml.safe_dump(cfg, sort_keys=False))
+    for rel in m.get("inputs") or []:
+        (dest / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source / rel, dest / rel)
+    (dest / ".gitignore").write_text("build/\n.agentic-pcb/\n.venv/\n*.kicad_prl\n*-backups/\nfp-info-cache\n"
+                                     "__pycache__/\nfirmware/.deps\nfirmware/build/\n")
+    g = ["git", "-C", str(dest)]
+    subprocess.run(g + ["init", "-q"], capture_output=True, timeout=60)
+    who = subprocess.run(g + ["config", "user.email"], capture_output=True, text=True, timeout=20)
+    ident = [] if who.stdout.strip() else ["-c", "user.name=agentic-pcb", "-c", "user.email=agentic-pcb@localhost"]
+    subprocess.run(g + ["add", "-A"], capture_output=True, timeout=60)
+    subprocess.run(g + ident + ["commit", "-q", "-m", "replay project: inputs"], capture_output=True, timeout=60)
+    return dest / "agentic-pcb.yaml"
+
+
+def main(argv=None) -> int:
+    import argparse
+    ap = argparse.ArgumentParser(prog="python -m agentic_pcb.adapters.replay",
+                                 description="create the project for a replay run (then: agentic-pcb run --execute)")
+    ap.add_argument("manifest", help="replay manifest, e.g. bench/replay/bass-interface.yaml")
+    ap.add_argument("dest", help="new, empty folder for the replay project")
+    ap.add_argument("--source", help="checkout of the finished design (default: the manifest's source_env variable)")
+    ap.add_argument("--variant", help="variant name or file (default: from the manifest)")
+    a = ap.parse_args(argv)
+    m = yaml.safe_load(Path(a.manifest).read_text()) or {}
+    src = a.source or os.environ.get(str(m.get("source_env") or ""), "")
+    if not src:
+        print(f"no source: pass --source or set ${m.get('source_env')}")
+        return 2
+    try:
+        cfg = init_project(a.manifest, src, a.dest, a.variant)
+    except (FileNotFoundError, FileExistsError) as ex:
+        print(f"replay: {ex}")
+        return 2
+    print(f"replay project {cfg.parent} created; next: cd {cfg.parent} && agentic-pcb run --execute")
+    return 0
+
+
+if __name__ == "__main__":
+    import sys
+    sys.exit(main())

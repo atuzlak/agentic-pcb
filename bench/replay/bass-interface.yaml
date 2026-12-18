@@ -1,0 +1,64 @@
+# Replay manifest: bass-interface prototype v1 (github.com/atuzlak/bass-interface, DOI 10.5281/zenodo.25204622).
+#
+# For every phase of the mixed-signal-audio profile: the files of the finished design that the replay agent
+# copies into a fresh project when it "does" that phase (adapters/replay.py). The copies are the files as
+# they are in the checkout today, i.e. the final state of the design (after its PCB fix and bring-up
+# preparation), not the state at the end of each phase in 2026. The replay proves the loop (driver, gates,
+# retries, budget, recorder); it does not show that a model can produce these files.
+#
+# Source: a checkout of the design; path in $AGENTIC_PCB_REFERENCE. Nothing is written to it, with one
+# exception named below (firmware/.deps).
+name: bass-interface prototype v1
+source_env: AGENTIC_PCB_REFERENCE
+
+project:                               # written into the replay project's agentic-pcb.yaml
+  profile: mixed-signal-audio
+  variant: replay-bass-interface
+  python_in_source: .venv/bin/python   # the design's own environment (CadQuery for the enclosure fit check)
+  paths:
+    kicad_project: hardware/bass-interface.kicad_pro
+    schematic: hardware/bass-interface.kicad_sch
+    pcb: hardware/bass-interface.kicad_pcb
+    sim: sim
+inputs: [SPEC.md]                      # what a run starts from
+
+phases:
+  architecture:
+    copy: [docs/00_assumptions.md, docs/toolchain.md, docs/01_block_diagram.md, docs/02_architecture.md,
+           docs/03_enclosure_concept.md, DECISIONS.md, enclosure/concept, enclosure/out/mockup_concept.png]
+  schematic:
+    copy: [hardware/bass-interface.kicad_pro, "hardware/*.kicad_sch", hardware/sym-lib-table,
+           hardware/fp-lib-table, hardware/lib, hardware/gen, hardware/bom_schematic.csv,
+           docs/04_schematic_notes.md, "sim/*.cir", sim/models.inc, sim/limits.json, sim/run.sh,
+           sim/results_table.py]
+    exclude: ["hardware/lib/*.3dshapes/*", "*/__pycache__/*"]      # 27 MB of 3D models; no gate reads them
+  pcb:
+    copy: [hardware/bass-interface.kicad_pcb, hardware/bass-interface.kicad_dru, hardware/layout,
+           hardware/panel_positions.json, hardware/splitplane_report.md, hardware/splitplane_preview.png,
+           hardware/pcb_fix_report.md, docs/05_layout_notes.md, docs/05_pcb_notes.md]
+    exclude: ["*/__pycache__/*"]
+  firmware:
+    copy: [firmware, docs/06_firmware_notes.md]
+    exclude: ["firmware/.deps/*", "firmware/build/*"]
+    # The pinned compiler, pico-sdk and TinyUSB (1.4 GB, git-ignored in the design) are linked, not copied.
+    # The firmware gate builds in the replay project; the build reads this cache and may update files in it,
+    # exactly as a build inside the design's own checkout does.
+    link: [firmware/.deps]
+  jlcpcb:
+    copy: [jlcpcb]
+  enclosure:
+    copy: [enclosure, docs/08_enclosure_notes.md]
+    exclude: ["enclosure/out/stl/*", "*/__pycache__/*", "enclosure/concept/*", "enclosure/out/mockup_concept.png"]
+  docs:
+    copy: [docs/09_assembly_guide.md, docs/10_test_plan.md, docs/11_risks.md, docs/12_compliance.md,
+           docs/13_user_manual.md, docs/14_preorder_check.md, README.md, docs/cost_summary.json,
+           docs/cost_summary.md, renders/pcb_angle.png, renders/front_panel.png, renders/product_back.png,
+           renders/product_front.png]
+  final: {copy: []}                    # checked and reviewed; no work of its own
+  measurement_kit:
+    copy: [docs/measurements/README.md, docs/measurements/templates, docs/measurements/tools,
+           docs/measurements/example_unit00]
+    exclude: ["*/__pycache__/*"]
+  sim_validation:
+    copy: [sim/validation]
+    exclude: ["*/__pycache__/*"]
