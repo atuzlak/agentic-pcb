@@ -220,3 +220,17 @@ def test_repeated_sheets_are_drawn_from_the_netlist(libs_installed, tmp_path):
     assert any("drawn from the netlist" in w for w in res.warnings)
     d = proof.prove(DEMO, res, render=False)
     assert d["ok"], d["erc"]
+
+
+def test_pin_mapped_part_has_its_small_circuits_at_the_pins(libs_installed, tmp_path):
+    """A connector with many signal pins: series resistor, test point and crystal are drawn at
+    their pins and wired, not set aside and joined by name."""
+    from agentic_pcb.redraw import engine, proof
+    src = FIX / "pins.yaml"
+    res = engine.redraw(src, tmp_path / "a")
+    assert res.equivalent, res.comparison.summary()
+    d = proof.prove(src, res, render=False)
+    assert d["ok"] and not d["erc"]["redrawn"]["error"], d["erc"]
+    assert d["metrics"]["small_parts_label_only"][1] == 0
+    assert d["metrics"]["pins_wired_to_part"][1] >= 12
+    assert engine.redraw(src, tmp_path / "b").out_root.read_text() == res.out_root.read_text()     # deterministic

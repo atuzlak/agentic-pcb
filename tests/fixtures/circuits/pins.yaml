@@ -1,0 +1,28 @@
+name: pins
+title: Pin-mapped part with small circuits
+rev: A
+date: "2026-12-19"
+parts:
+  J1: {lib: "Connector_Generic:Conn_02x05_Odd_Even", value: IO}
+  J2: {lib: "Connector_Generic:Conn_01x08", value: BUS}
+  R1: {lib: "Device:R", value: 33R}
+  R2: {lib: "Device:R", value: 10k}
+  TP1: {lib: "Connector:TestPoint", value: CLK}
+  C1: {lib: "Device:C", value: 100n}
+  C2: {lib: "Device:C", value: 22p}
+  C3: {lib: "Device:C", value: 22p}
+  Y1: {lib: "Device:Crystal", value: 12MHz}
+nets:
+  A: [J1.1, R1.1]
+  A_R: [R1.2, J2.1]
+  CLK: [J1.3, TP1.1]
+  RUN: [J1.5, R2.2, J2.2]
+  XI: [J1.7, Y1.1, C2.1]
+  XO: [J1.9, Y1.2, C3.1]
+  D0: [J1.2, J2.3]
+  D1: [J1.4, J2.4]
+  D2: [J1.6, J2.5]
+  D3: [J1.8, J2.6]
+  +5V: [J1.10, C1.1, R2.1, J2.7]
+  GND: [C1.2, C2.2, C3.2, J2.8]
+power_flags: [+5V, GND]

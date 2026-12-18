@@ -114,6 +114,11 @@ class WRect(list):
     """The area of a wire (the router treats wires separately from bodies and texts)."""
 
 
+class LRect(list):
+    """The area of a net name on its wire. Names of neighbouring pins stand one grid row apart,
+    so a name may come closer to the next wire or name above and below than other text."""
+
+
 class Group:
     def __init__(self):
         self.syms: list[Sym] = []
@@ -126,6 +131,7 @@ class Group:
         self.frames: list[Frame] = []
         self.rects: list[list[float]] = []
         self.entry: tuple[int, int] = (0, 0)
+        self.fixed_box: tuple | None = None        # set while a place is searched around this group: it does not change
 
     # -- building
     def wire(self, x1, y1, x2, y2, net=None) -> None:
@@ -189,10 +195,22 @@ class Group:
         return self
 
     def bbox(self) -> tuple[float, float, float, float]:
+        if self.fixed_box is not None:
+            return self.fixed_box
         if not self.rects:
             return (0.0, 0.0, 0.0, 0.0)
-        return (min(r[0] for r in self.rects), min(r[1] for r in self.rects),
-                max(r[2] for r in self.rects), max(r[3] for r in self.rects))
+        x0 = y0 = 1e9
+        x1 = y1 = -1e9
+        for r in self.rects:
+            if r[0] < x0:
+                x0 = r[0]
+            if r[1] < y0:
+                y0 = r[1]
+            if r[2] > x1:
+                x1 = r[2]
+            if r[3] > y1:
+                y1 = r[3]
+        return (x0, y0, x1, y1)
 
     def hits(self, o: "Group", dx: float = 0, dy: float = 0, margin: float = 0.6, at=None) -> bool:
         """Would ``o``, moved by (dx, dy), touch this group? Two areas that both contain the
@@ -216,10 +234,14 @@ class Group:
         for q in o.rects:
             q0, q1, q2, q3 = q[0] + dx, q[1] + dy, q[2] + dx, q[3] + dy
             q_at = at is not None and holds(q, q0, q1, q2, q3)
-            m = 0.0 if isinstance(q, WRect) else margin
+            qw, ql = isinstance(q, WRect), isinstance(q, LRect)
             for r in self.rects:
-                mm = m if not isinstance(r, WRect) else (0.0 if isinstance(q, WRect) else m)
-                if q0 - mm < r[2] and q2 + mm > r[0] and q1 - mm < r[3] and q3 + mm > r[1]:
+                mx = my = 0.0 if qw else margin
+                if ql and isinstance(r, WRect):
+                    mx = my = 0.0                      # a name and the wire of the next row
+                elif ql and isinstance(r, LRect):
+                    my = 0.0                           # the names of two rows
+                if q0 - mx < r[2] and q2 + mx > r[0] and q1 - my < r[3] and q3 + my > r[1]:
                     if q_at and holds(r, r[0], r[1], r[2], r[3]):
                         continue
                     return True

@@ -205,6 +205,8 @@ class Router:
                 goal_pend[(q.x, q.y)] = q
         allowed = {id(p)} | {id(q) for q in goal_pend.values()}
         net = p.net
+        if not goal_pend and not any(w.net is net and conn.find((w.x1, w.y1)) != me for w in self.g.wires):
+            return False                               # nothing of this net to reach on this page
         way_out = set()
         for q in [p] + list(goal_pend.values()):
             way_out.update((q.x + k * q.d[0], q.y + k * q.d[1]) for k in range(1, self.reach + 1))
