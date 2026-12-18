@@ -111,3 +111,7 @@ Dated entries, newest last. Authors: Aleksandar Tuzlak, with Claude Code (Opus 5
 - Rating set 3 (pre-registered): redrawn bass-interface pages rated higher than the originals in 10 of 10 pairs (originals 1–2, redrawn 3–5); redrawn median 5 vs blind human pages 4. Both criteria met. Not blind for the bass pages (the rater is the author); one rater. Details: `bench/human_baseline/rating/analysis_set3.md`.
 - Score v0.2 tracked the 15 blind human pages well (Spearman 0.84).
 - Next for the engine: usb_audio (pin-mapped circuits), top-sheet crossings, sheet sizes; then blind raters who don't know the project.
+
+## 2026-12-18 — AI rater: Claude models don't rate readability like the human rater
+- Opus 5.5, Sonnet 5.5 and Haiku 5.5 rated the 95 items of rating sets 1–3 (same question and scale, 2 repetitions, Batch API, $2.45 of API credit). Spearman with rater A 0.25 / 0.14 / 0.23; pre-registered criterion (≥ 0.70) not met. Very consistent with themselves (93–96 %), scale compressed to 2–4. Details: `bench/ai_rater/analysis.md`.
+- Consequence: no model as readability judge for now; the reviewer keeps looking at renders, v0.2 stays the indicator, human ratings stay the reference. Untested ideas: full-resolution tiles, pairwise comparisons (before/after) instead of absolute ratings.

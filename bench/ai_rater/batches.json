@@ -1,0 +1,17 @@
+{
+ "claude-opus-5-5": {
+  "batch": "msgbatch_01P6rbfUx7Q8aUw6RaTDqsze",
+  "requests": 190,
+  "submitted": "2026-12-18T17:32:41+0100"
+ },
+ "claude-sonnet-5-5": {
+  "batch": "msgbatch_012FN99D1rGy7Ns6F7NvSJvX",
+  "requests": 190,
+  "submitted": "2026-12-18T17:32:43+0100"
+ },
+ "claude-haiku-5-5": {
+  "batch": "msgbatch_01A1wAGRBfE5tw28DSALAS38",
+  "requests": 190,
+  "submitted": "2026-12-18T17:32:46+0100"
+ }
+}
