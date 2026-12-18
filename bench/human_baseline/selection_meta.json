@@ -1,0 +1,168 @@
+{
+ "what": "frame and sample of GitHub repositories for the human-design readability baseline",
+ "frame": {
+  "retrieved_at": "2026-12-18T13:35:48+00:00",
+  "created_range": [
+   "2008-01-01",
+   "2026-12-18"
+  ],
+  "token_used": false,
+  "requests": 159,
+  "minutes": 17.4,
+  "source": "GitHub REST repository search, redrawn from frame.csv.gz",
+  "size": 10489,
+  "queries": {
+   "kicad-schematic": {
+    "windows": 19,
+    "reported": 37,
+    "fetched": 37,
+    "incomplete": 0,
+    "truncated_windows": [],
+    "unique_after_query": 37
+   },
+   "kicad-layout": {
+    "windows": 21,
+    "reported": 4218,
+    "fetched": 4218,
+    "incomplete": 0,
+    "truncated_windows": [],
+    "unique_after_query": 4255
+   },
+   "topic-kicad": {
+    "windows": 22,
+    "reported": 6368,
+    "fetched": 6368,
+    "incomplete": 0,
+    "truncated_windows": [],
+    "unique_after_query": 10489
+   }
+  },
+  "query_strings": {
+   "kicad-schematic": "language:\"KiCad Schematic\" fork:false created:<window>",
+   "kicad-layout": "language:\"KiCad Layout\" fork:false created:<window>",
+   "topic-kicad": "topic:kicad fork:false created:<window>"
+  },
+  "by_query": {
+   "topic-kicad": 6367,
+   "kicad-layout": 4218,
+   "kicad-schematic": 37
+  },
+  "by_created_year": {
+   "2008": 1,
+   "2009": 1,
+   "2011": 5,
+   "2012": 20,
+   "2013": 50,
+   "2014": 145,
+   "2015": 931,
+   "2016": 1817,
+   "2017": 1236,
+   "2018": 269,
+   "2019": 339,
+   "2020": 420,
+   "2021": 445,
+   "2022": 412,
+   "2023": 454,
+   "2024": 494,
+   "2025": 579,
+   "2026": 2871
+  }
+ },
+ "sample": {
+  "candidates": 1750,
+  "eligible": 5496,
+  "ineligible": {
+   "pushed_before_kicad6": 4827,
+   "too_large": 165,
+   "excluded": 1
+  },
+  "per_year": {
+   "2011": {
+    "eligible": 2,
+    "sampled": 1
+   },
+   "2012": {
+    "eligible": 2,
+    "sampled": 1
+   },
+   "2014": {
+    "eligible": 6,
+    "sampled": 3
+   },
+   "2015": {
+    "eligible": 27,
+    "sampled": 15
+   },
+   "2016": {
+    "eligible": 42,
+    "sampled": 23
+   },
+   "2017": {
+    "eligible": 69,
+    "sampled": 38
+   },
+   "2018": {
+    "eligible": 85,
+    "sampled": 47
+   },
+   "2019": {
+    "eligible": 122,
+    "sampled": 68
+   },
+   "2020": {
+    "eligible": 169,
+    "sampled": 94
+   },
+   "2021": {
+    "eligible": 290,
+    "sampled": 161
+   },
+   "2022": {
+    "eligible": 398,
+    "sampled": 221
+   },
+   "2023": {
+    "eligible": 444,
+    "sampled": 247
+   },
+   "2024": {
+    "eligible": 481,
+    "sampled": 267
+   },
+   "2025": {
+    "eligible": 566,
+    "sampled": 314
+   }
+  },
+  "main": {
+   "created_before": "2026-01-01",
+   "eligible": 2703,
+   "sampled": 1500,
+   "target_usable": 500,
+   "oversample": 3.0
+  },
+  "recent": {
+   "created_from": "2026-01-01",
+   "eligible": 2793,
+   "sampled": 250,
+   "target_usable": 100,
+   "oversample": 2.5,
+   "label": "may include AI-generated designs"
+  },
+  "target_usable": 500,
+  "oversample": 3.0,
+  "seed": 20261218,
+  "recent_from": "2026-01-01",
+  "rank": "sha256(f'{seed}:{full_name.lower()}') ascending within each stratum",
+  "allocation": "main group: proportional to eligible repositories per creation year (largest remainder); recent group (created on or after recent_from): one separate stratum",
+  "eligibility": {
+   "forks": "excluded",
+   "pushed_since": "2021-11-01",
+   "max_size_kb": 204800,
+   "excluded_repos": [
+    "atuzlak/bass-interface"
+   ]
+  }
+ },
+ "note": "A sample of public GitHub repositories found by repository search; not all KiCad designs. Usability (KiCad 6+ project present) is decided at measurement time."
+}

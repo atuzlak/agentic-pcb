@@ -1,0 +1,5 @@
+# written on Euler or by local runs
+hb.env
+logs/
+reference/
+BUNDLE_ID

@@ -1,5 +1,9 @@
 # bench/ (planned)
 
+**Built:** [human_baseline/](human_baseline/README.md), the human-design readability baseline: a random sample
+of open KiCad 6+ projects from GitHub scored with the same pipeline as bass-interface, as a Slurm array on Euler
+(not run yet).
+
 The benchmark runs the agentic-pcb workflow on a fixed set of device specifications and compares models,
 agent products and workflow variants. Nothing here has run yet. The arms and the rules are described in
 [docs/model_benchmark.md](../docs/model_benchmark.md); the arm definitions already exist as variants

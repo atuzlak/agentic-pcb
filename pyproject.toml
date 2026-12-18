@@ -22,7 +22,7 @@ agentic-pcb = "agentic_pcb.cli:main"
 where = ["src"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "bench"]
 markers = [
     "reference: needs a local checkout of the bass-interface reference design (AGENTIC_PCB_REFERENCE)",
 ]
