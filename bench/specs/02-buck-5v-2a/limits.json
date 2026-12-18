@@ -1,0 +1,15 @@
+{
+  "_status": "DRAFT. Devices not chosen yet; the user decides. First proposals, not checked against a built board.",
+  "5.1": {"quantity": "output voltage", "unit": "V", "min": 4.85, "max": 5.15, "condition": "load 0.1-2 A, input 7-24 V", "verify": "bench"},
+  "5.2": {"quantity": "output ripple", "unit": "mVpp", "max": 50, "condition": "load 2 A, input 12 V and 24 V, 20 MHz bandwidth", "verify": "bench"},
+  "5.3a": {"quantity": "efficiency at 1 A", "unit": "%", "min": 85, "condition": "input 12 V", "verify": "bench"},
+  "5.3b": {"quantity": "efficiency at 2 A", "unit": "%", "min": 80, "condition": "input 12 V", "verify": "bench"},
+  "5.4a": {"quantity": "output voltage during load step", "unit": "V", "min": 4.75, "max": 5.25, "condition": "0.5 A <-> 1.5 A, input 12 V", "verify": "bench"},
+  "5.4b": {"quantity": "recovery time after load step", "unit": "ms", "max": 1, "condition": "back within 4.85-5.15 V", "verify": "bench"},
+  "5.5": {"quantity": "input current with reversed input", "unit": "mA", "max": 10, "condition": "-24 V for 60 s, no damage", "verify": "bench"},
+  "5.6": {"quantity": "average input current with shorted output", "unit": "A", "max": 0.5, "condition": "input 24 V, 60 s, no damage", "verify": "bench"},
+  "5.7": {"quantity": "no-load input current", "unit": "mA", "max": 10, "condition": "input 12 V", "verify": "bench"},
+  "5.8": {"quantity": "temperature rise of the hottest component", "unit": "K", "max": 60, "condition": "load 2 A, input 24 V, 15 min, free air", "verify": "bench"},
+  "5.9": {"quantity": "maximum output voltage at any time", "unit": "V", "max": 5.5, "condition": "power-up, power-down, load removal", "verify": "bench"},
+  "5.10": {"quantity": "output ripple at light load", "unit": "mVpp", "max": 80, "condition": "load 10 mA, input 12 V", "verify": "bench", "level": "should"}
+}

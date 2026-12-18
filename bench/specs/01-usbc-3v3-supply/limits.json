@@ -1,0 +1,11 @@
+{
+  "_status": "DRAFT. Devices not chosen yet; the user decides. First proposals, not checked against a built board.",
+  "5.1": {"quantity": "output voltage", "unit": "V", "min": 3.20, "max": 3.40, "condition": "load 0-500 mA, input 4.75-5.25 V", "verify": "bench"},
+  "5.2": {"quantity": "output voltage change with load", "unit": "mV", "max": 30, "condition": "load 10 mA to 500 mA, input 5.0 V", "verify": "bench"},
+  "5.3": {"quantity": "output ripple and noise", "unit": "mVpp", "max": 20, "condition": "load 500 mA, 20 MHz bandwidth", "verify": "bench"},
+  "5.4": {"quantity": "input current with shorted output", "unit": "A", "max": 1.0, "condition": "input 5.25 V, 60 s, recovers within 2 s", "verify": "bench"},
+  "5.5": {"quantity": "no-load input current", "unit": "mA", "max": 5, "condition": "input 5.0 V", "verify": "bench"},
+  "5.6": {"quantity": "temperature rise of the hottest component", "unit": "K", "max": 50, "condition": "load 500 mA, input 5.25 V, 10 min, free air", "verify": "bench"},
+  "5.7": {"quantity": "output voltage during load step", "unit": "V", "min": 3.10, "max": 3.50, "condition": "50 mA <-> 450 mA, edges <= 10 us", "verify": "bench"},
+  "5.8": {"quantity": "output voltage at low input", "unit": "V", "min": 3.20, "condition": "input 4.5 V, load 500 mA", "verify": "bench", "level": "should"}
+}

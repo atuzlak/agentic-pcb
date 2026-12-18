@@ -1,0 +1,13 @@
+{
+  "_status": "DRAFT. Devices not chosen yet; the user decides. First proposals, not checked against a built board.",
+  "5.1": {"quantity": "time until the serial port appears", "unit": "s", "max": 3, "condition": "Linux, Windows 11, macOS, no driver", "verify": "bench"},
+  "5.2": {"quantity": "temperature error", "unit": "degC", "min": -0.5, "max": 0.5, "condition": "20-30 degC, 15 min after plugging in, still air", "verify": "bench"},
+  "5.3": {"quantity": "self-heating of the temperature reading", "unit": "degC", "max": 0.3, "condition": "reading at 15 min minus reading at 10 s", "verify": "bench"},
+  "5.4": {"quantity": "voltage error", "unit": "mV", "max_expr": "0.01 * reading_mV + 5", "condition": "0.05-3.25 V", "verify": "bench"},
+  "5.5": {"quantity": "tolerated input voltage", "unit": "V", "min": -5, "max": 12, "condition": "60 s each, no damage", "verify": "bench"},
+  "5.6": {"quantity": "input resistance", "unit": "ohm", "min": 1000000, "condition": "0-3.3 V", "verify": "bench"},
+  "5.7a": {"quantity": "line rate, slow", "unit": "1/s", "min": 0.98, "max": 1.02, "condition": "10 min log", "verify": "bench"},
+  "5.7b": {"quantity": "line rate, fast", "unit": "1/s", "min": 9.8, "max": 10.2, "condition": "10 min log", "verify": "bench"},
+  "5.8": {"quantity": "supply current", "unit": "mA", "max": 50, "condition": "running, 10 lines/s", "verify": "bench"},
+  "5.9": {"quantity": "noise of the voltage reading", "unit": "mV RMS", "max": 2, "condition": "1000 lines at 0 V and 1.65 V", "verify": "bench", "level": "should"}
+}
