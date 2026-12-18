@@ -10,6 +10,9 @@ from ..kicad import schematic as ksch
 from . import metrics as rm
 
 
+from .score_v02 import score_v02  # noqa: E402
+
+
 def run(sch_path: Path, out_dir: Path, render: bool = True, dpi: int = 100, tiles: int = 2,
         cfg: dict | None = None) -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -28,6 +31,7 @@ def run(sch_path: Path, out_dir: Path, render: bool = True, dpi: int = 100, tile
     data = {
         "schematic": sch_path.name,
         "score": rep.score,
+        "score_v02": score_v02(rep.metrics),
         "categories": rep.categories,
         "metrics": rep.metrics,
         "subscores": rep.subscores,
