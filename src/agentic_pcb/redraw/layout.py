@@ -24,12 +24,16 @@ import math
 from collections import defaultdict
 
 from . import sx
-from .draw import Group, Label, LRect, NoConn, Pend, Pwr, Sym, FieldPos, label_rect
+from .draw import Group, Label, LRect, NoConn, Pend, Pwr, Sym, FieldPos, WRect, label_rect
 from .model import CHAR, D, G, L, R, U, Block, Design, Net, Part, Pin, SheetModel, xform
 
 HUB_ORDER = {"U": 0, "IC": 0, "Q": 1, "T": 1, "D": 2, "RV": 3, "SW": 4, "S": 4, "K": 4, "J": 5, "P": 5, "X": 2, "Y": 2}
 NO_MIRROR = ("U", "IC")
 PIN_STYLE_MIN = 7             # hubs with at least this many signal pins on a side get labels at the pins
+ROW_STYLE_MIN = 3    # so many connected pins on one side of a part are laid out as rows
+ELBOW_LANES = 20              # a wire that leaves a pin and turns may do so this far out, past the names of its neighbours
+TAP_MAX = 3                   # so many decoupling capacitors are drawn at a supply pin; more go in a row of their own
+NAME_REACH = 30               # a pin of a pin-mapped part that shows a name is wired to its net only this far
 
 
 def neg(d):
@@ -93,8 +97,8 @@ class SheetLayout:
 
     def decoupling_of(self, p: Part) -> Net | None:
         """A two-pin part between a supply and ground decouples that supply."""
-        if len(p.pins) != 2 or p.signal_nets() or len(p.rails()) != 2:
-            return None
+        if len(p.pins) != 2 or p.signal_nets() or len(p.rails()) != 2 or self.is_hub(p):
+            return None                                # (the supply unit of an IC has two pins too)
         sup = [n for n in p.rails() if n.rail.up or n.name.startswith("-")]
         gnd = [n for n in p.rails() if not n.rail.up and not n.name.startswith("-")]
         return sup[0] if len(sup) == 1 and len(gnd) == 1 else None
@@ -165,7 +169,9 @@ class SheetLayout:
             if L in exits and R in exits:          # pins all round: above the top left corner
                 top_pins = [p.at(s.rot, s.mirror)[0] for p in part.pins if p.exit(s.rot, s.mirror) == U]
                 x0 = s.x + gx0
-                if top_pins and min(top_pins) <= gx0 + len(rtext) * CHAR:
+                vis = lambda n: n in part.lib_fields and not part.lib_fields[n][4]      # noqa: E731
+                wide = max(len(rtext) if vis("Reference") else 0, len(part.value) if vis("Value") else 0) * CHAR
+                if top_pins and min(top_pins) <= gx0 + wide + 0.6:
                     x0 = s.x + gx0 - 0.5
                     ref.x, ref.y, ref.just = x0, s.y + gy0 - 2.6, "r"
                     val.x, val.y, val.just = x0, s.y + gy0 - 1.0, "r"
@@ -204,12 +210,15 @@ class SheetLayout:
             g.wire(x, py, px, py, net)
         self.power(g, px, py, net)
 
-    def power(self, g: Group, x: int, y: int, net: Net, flag: bool = False) -> None:
-        g.pwrs.append(Pwr(net, x, y, flag))
+    def power(self, g: Group, x: int, y: int, net: Net, flag: bool = False, side: int = 0) -> None:
+        g.pwrs.append(Pwr(net, x, y, flag, side))
         up = True if flag else net.rail.up
         w = max(2.6, len("PWR_FLAG" if flag else net.rail.value) * CHAR)
         h = self.symbol_reach(self.design.flag_lib[0] if flag and self.design.flag_lib else None if flag else net.rail.lib_id)
-        if up:
+        if side:                                     # on its side: one line, the name behind the symbol
+            n = h - 0.7 + len(net.rail.value) * CHAR
+            g.rects.append(LRect([min(x, x + side * n), y - 0.95, max(x, x + side * n), y + 0.95]))
+        elif up:
             g.rect(x - w / 2, y - h, x + w / 2, y)
         else:
             g.rect(x - w / 2, y, x + w / 2, y + h)
@@ -239,7 +248,13 @@ class SheetLayout:
         """The room the name of a net takes at a point where a wire of two units leaves in direction d."""
         r = label_rect(x + 2 * d[0], y + 2 * d[1], d, net.short, self.label_kind(net))
         r = [min(r[0], x - 0.4), min(r[1], y - 0.4), max(r[2], x + 0.4), max(r[3], y + 0.4)]
-        return LRect(r) if d[0] and self.label_kind(net) == "local" else r
+        return LRect(r) if d[0] else r
+
+    def flag_gap(self, net: Net) -> int:
+        """Distance between a PWR_FLAG and the supply symbol next to it on one line, so that their names stay apart."""
+        if net.rail is None or not net.rail.up:
+            return 4
+        return math.ceil(3.8 + max(2.6, len(net.rail.value) * CHAR) / 2 + 0.6)
 
     def flag_here(self, net: Net) -> bool:
         if net.name in self.sheet.flags and net.name not in self.flags_done:
@@ -456,8 +471,8 @@ class SheetLayout:
             g.rects.append(LRect([min(s * cur, s * (cur + w)), -1.55, max(s * cur, s * (cur + w)), -0.2]))
             cur += w + 1
         if self.flag_here(net):
-            self.power(g, s * (cur + 1), 0, net, flag=True)
-            cur += 4
+            self.power(g, s * (cur + 4), 0, net, flag=True)
+            cur += 8
         last = cur - 1 if cur > 1 else 0
         # hanging parts
         for q in hang:
@@ -484,7 +499,7 @@ class SheetLayout:
         for q in hubs:
             if q.part in self.placed or q.part is (pin.part if pin else None):
                 continue
-            if PIN_STYLE_MIN <= sum(1 for p in q.part.pins if p.net is not None and p.net.rail is None):
+            if not self.joins(origin, q.part):
                 continue                                  # big hubs are anchors of their own
             sub = self.hub(q.part, q, d)
             if sub is not None:
@@ -601,8 +616,8 @@ class SheetLayout:
         ox, oy, s = 0, 0, d[0]
         cur = 1
         if flag:
-            self.power(g, ox + s * 2, oy, net, flag=True)
-            cur = 5
+            self.power(g, ox + s * 4, oy, net, flag=True)
+            cur = 5 if caps or not net.rail.up else math.ceil(7.8 + max(2.6, len(net.rail.value) * CHAR) / 2 + 0.6) - 1
         for c in caps:
             q = next(p for p in c.pins if p.net is net)
             h, _ = self.hanger(q, block)
@@ -667,7 +682,7 @@ class SheetLayout:
         taps: dict[Pin, int] = defaultdict(int)
         gx0, gy0, gx1, gy1 = part.body(rot, mir)
         rows_up = rows_dn = 0
-        loop_wires = []
+        next_dn, next_up = -10 ** 6, 10 ** 6
         for (p_in, p_out), parts in sorted(loops.items(), key=lambda kv: kv[0][0].at(0, "")[1]):
             ix, iy = s.pin_at(p_in)
             ox, oy = s.pin_at(p_out)
@@ -678,11 +693,22 @@ class SheetLayout:
                 taps[p_out] += 1
                 tx_in, tx_out = ix - 1 - 2 * k_in, ox + 1 + 2 * k_out
                 if below:
-                    ry = math.ceil(gy1) + 3 + 4 * rows_dn
+                    ry = max(math.ceil(gy1) + 3, next_dn)
                     rows_dn += 1
                 else:
-                    ry = math.floor(gy0) - 3 - 4 * rows_up
+                    ry = min(math.floor(gy0) - 3, next_up)
                     rows_up += 1
+                if c is not None:                         # the row keeps clear of the texts of the part
+                    probe = Group()
+                    self.sym(probe, c, round((ix + ox) / 2), ry, *(self.orient(c, {q: (L if q.net is p_in.net else R)
+                                                                             for q in c.pins}) or (90, "")), "h")
+                    while g.hits(probe, 0, 0) and abs(ry) < 60:
+                        ry += 1 if below else -1
+                        probe.shift(0, 1 if below else -1)
+                if below:
+                    next_dn = ry + 4
+                else:
+                    next_up = ry - 4
                 if c is None:
                     g.wire(tx_in, iy, tx_in, ry, p_in.net)
                     g.wire(tx_in, ry, tx_out, ry, p_in.net)
@@ -715,42 +741,49 @@ class SheetLayout:
             if d in (L, R):
                 # the lowest pin first: what hangs from it has free room below
                 pins = sorted(pins, key=lambda p: -s.pin_at(p)[1])
-            if pin_style and d[0]:
-                self.pin_rows(g, s, pins, d, entry, taps)
+            if d[0] and (pin_style or sum(1 for p in pins if p.net is not None) >= ROW_STYLE_MIN):
+                self.pin_rows(g, s, pins, d, entry, taps)     # a column of pins: room for every name first
                 continue
-            buses = self.rail_buses(s, pins, d) if len(pins) > 1 else {}
+            runs = self.rail_runs(s, pins) if len(pins) > 1 else []
+            first = {run[0]: run for run in runs}
+            joined = {p for run in runs for p in run}
             many = len([p for p in pins if p.net is not None]) > 1
+            cx = (gx0 + gx1) / 2
             for p in pins:
                 px, py = s.pin_at(p)
+                side = -1 if px - s.x <= cx else 1
                 if p is entry:
                     continue
-                if p in buses:
-                    if buses[p] is not None:                 # joined pins: the group belongs exactly here
-                        g.add(buses[p].shift(px, py))
+                if p in joined:
+                    if p in first and d[0]:                  # joined pins: the group belongs exactly here
+                        g.add(self.rail_bus(s, first[p], d).shift(px, py))
+                    elif p in first:
+                        self.supply_bus(g, s, first[p], d, side)
                     continue
-                start = 0
                 if p.net is None:                           # nothing to draw but the no-connect flag
                     if p.nc:
                         g.ncs.append(NoConn(px, py))
                     continue
-                if taps[p] and p.net is not None:          # feedback taps sit on a stub; the net goes on behind it
+                if p.net.rail is not None and d[1]:         # a supply pin on top or at the bottom
+                    self.supply_pin(g, s, p, px, py, d, side)
+                    continue
+                if taps[p]:                                 # feedback taps sit on a stub; the net goes on behind it
                     n = 2 * taps[p] + 1
                     g.wire(px, py, px + n * d[0], py + n * d[1], p.net)
                     sub = self.pin_group(p, d, block, 0)
                     if sub is not None:
                         self.attach(g, sub, px + n * d[0], py + n * d[1], d, slide=False, net=p.net)
                     continue
-                if p.net is not None and p.net.rail is None and (pin_style or self.pin_label_only(p, block)):
-                    self.pend(g, px, py, d, p.net, p)
+                if pin_style and p.net.rail is None:
+                    self.pend(g, px, py, d, p.net, p).limit = NAME_REACH
                     continue
-                else:
-                    if many and d in (L, R) and not start:
-                        start = 2
-                    sub = self.pin_group(p, d, block, start)
-                if sub is None:
-                    continue
-                self.attach(g, sub, px, py, d, slide=d in (L, R), net=p.net)
-        for net, caps in self.banks.pop(part, []):
+                sub = self.pin_group(p, d, block, 2 if many and d[0] else 0)
+                if sub is not None:
+                    self.attach(g, sub, px, py, d, slide=bool(d[0]), net=p.net)
+        rows: dict = {}
+        for net, caps in self.banks.pop(part, []):       # one row for each supply
+            rows.setdefault(net, []).extend(caps)
+        for net, caps in rows.items():
             row = self.cap_row(net, caps, block)
             b, rb = g.bbox(), row.bbox()
             row.shift(math.floor(s.x + gx0 - rb[0]), math.ceil(b[3] - rb[1]) + 2)
@@ -779,9 +812,21 @@ class SheetLayout:
         """Is there something to draw at this pin: small parts on its net that nothing else has drawn yet?"""
         if (p.net, block) in self.owned:
             return False
+        if p.net.name in self.sheet.flags and p.net.name not in self.flags_done:
+            return True
         hang, series, hubs = self.elements(p.net, p, block, d)
-        return bool(hang or series) or any(not self.pin_mapped(q.part) and self.entry_orient(q.part, q, d) is not None
+        return bool(hang or series) or any(self.joins(p.part, q.part) and self.entry_orient(q.part, q, d) is not None
                                             for q in hubs)
+
+    def joins(self, origin: Part | None, hub: Part) -> bool:
+        """May ``hub`` be drawn at the end of a line that starts at ``origin``? Not a pin-mapped
+        part, and not a part that shares several nets with a pin-mapped origin: those are joined by names."""
+        if self.pin_mapped(hub):
+            return False
+        if origin is None or not self.pin_mapped(origin):
+            return True
+        mine = {p.net for p in origin.pins if p.net is not None and p.net.rail is None}
+        return sum(1 for n in {p.net for p in hub.pins if p.net is not None and p.net.rail is None} if n in mine) <= 1
 
     def pin_rows(self, g: Group, s: Sym, pins: list[Pin], d, entry: Pin | None, taps: dict) -> None:
         """One side of a pin-mapped part. A pin whose net has small parts in the block (series
@@ -792,6 +837,7 @@ class SheetLayout:
         clear of its neighbours. Then the groups are placed, the flat ones first (they stay near
         the part) and the tall ones after them (they go further out, past the ends of the others)."""
         part, block = s.part, s.part.block
+        mapped = self.pin_mapped(part)
         hold: dict = {}
         grow = []
         for p in pins:                                    # from the lowest pin up
@@ -809,12 +855,42 @@ class SheetLayout:
                 hold[p] = self.name_room(px, py, d, p.net)
                 g.rects.append(hold[p])
             else:
-                self.pend(g, px, py, d, p.net, p)
+                pend = self.pend(g, px, py, d, p.net, p)
+                if mapped:
+                    pend.limit = NAME_REACH
 
         def release(p):
             r = hold.pop(p, None)
             if r is not None:
                 g.rects[:] = [x for x in g.rects if x is not r]
+
+        # neighbouring pins on one rail share a symbol, if it fits next to the names
+        for run in self.rail_runs(s, [p for p in pins if p is not entry]) if len(pins) > 1 else []:
+            px, py = s.pin_at(run[0])
+            kept = {q: hold[q] for q in run}
+            for q in run:
+                release(q)
+            caps = [c for q in run for c in self.decaps.get(q, []) if c not in self.placed]
+            done_bus = False
+            for hang in ((True, False) if caps else (False,)):
+                bus = self.rail_bus(s, run, d, hang=hang)
+                probe = Group()                           # the stubs touch the part at its pins: not part of the test
+                probe.rects = [r for r in bus.rects if not (isinstance(r, WRect) and r[0] <= 0.0 <= r[2] and r[3] - r[1] < 1)]
+                if not g.hits(probe, px, py):
+                    g.add(bus.shift(px, py))
+                    done_bus = True
+                    break
+                for c in caps:                            # no room: taken back
+                    self.placed.discard(c)
+                if not hang:
+                    self.banks[part] = [(n, [c for c in cs if c not in caps]) for n, cs in self.banks[part]]
+                    self.banks[part] = [(n, cs) for n, cs in self.banks[part] if cs]
+            if done_bus:
+                grow = [q for q in grow if q not in run]
+            else:
+                for q in run:
+                    hold[q] = kept[q]
+                    g.rects.append(kept[q])
 
         built = []                                        # (pin, group or None, capacitors at a supply pin)
         for p in grow:
@@ -827,13 +903,16 @@ class SheetLayout:
             else:
                 built.append((p, self.pin_group(p, d, block, 0 if taps[p] else 2), None))
 
-        def height(item):
+        def rank(item):
+            """Flat groups first. Among equals, what rises above its pin from the top pin down and
+            what hangs below from the bottom pin up, so that each passes the ends of those before it."""
             b = item[1].bbox()
-            return round(b[3] - b[1])
+            y = s.pin_at(item[0])[1]
+            return (round(b[3] - b[1]), y if -b[1] > b[3] else -y)
 
         done: set = set()
         todo = [it for it in built if it[1] is not None]
-        for p, sub, supply in sorted(todo, key=lambda it: (height(it), todo.index(it))):
+        for p, sub, supply in sorted(todo, key=rank):
             if p in done:
                 continue
             px, py = s.pin_at(p)
@@ -853,6 +932,13 @@ class SheetLayout:
                     sub = Group()
                     self.rail(sub, 0, 0, d, p.net)
                     ok = self.attach(g, sub, px, py, d, slide=True, net=p.net, force=False)
+                if not ok:                                # no room above or below: the symbol on its side, in the pin's own row
+                    alt = Group()
+                    alt.wire(0, 0, d[0], 0, p.net)
+                    self.power(alt, d[0], 0, p.net, side=d[0])
+                    if not g.hits(alt, px, py, at=(px, py)):
+                        g.add(alt.shift(px, py))
+                        ok = True
                 if not ok:
                     self.design.warnings.append(f"{part.ref}: no free place for the {p.net.short} symbol at pin "
                                                 f"{p.number}; it may touch its neighbours")
@@ -873,7 +959,9 @@ class SheetLayout:
             if sub is None and p not in done:
                 release(p)
                 px, py = s.pin_at(p)
-                self.pend(g, px, py, d, p.net, p)
+                pend = self.pend(g, px, py, d, p.net, p)
+                if mapped:
+                    pend.limit = NAME_REACH
         for p in list(hold):
             release(p)
 
@@ -919,7 +1007,9 @@ class SheetLayout:
     def cap_row(self, net: Net, caps: list[Part], block: Block) -> Group:
         """Capacitors of one supply in a row: supply symbol, a line, the capacitors hanging from it."""
         g = Group()
-        cur = 2
+        cur = 2                                        # a symbol that hangs below the line: its name clear of the first capacitor
+        if not net.rail.up:
+            cur = max(2, math.ceil(max(2.6, len(net.rail.value) * CHAR) / 2 + 0.6))
         for c in caps:
             self.placed.discard(c)
             q = next(pp for pp in c.pins if pp.net is net)
@@ -954,77 +1044,161 @@ class SheetLayout:
                     return True
         return False
 
-    def pin_label_only(self, p: Pin, block: Block) -> bool:
-        return False
-
-    def rail_buses(self, s: Sym, pins: list[Pin], d) -> dict:
-        """Neighbouring pins on the same rail share one power symbol (and its decoupling)."""
-        out: dict = {}
-        run: list[Pin] = []
-
-        def flush():
-            if len(run) >= 2:
-                net = run[0].net
-                g = Group()
-                p0 = s.pin_at(run[0])
-                pts = [s.pin_at(p) for p in run]
-                o = 2
-                if d[0]:
-                    ys = [y - p0[1] for _, y in pts]
-                    for y in ys:
-                        g.wire(0, y, o * d[0], y, net)
-                    g.wire(o * d[0], min(ys), o * d[0], max(ys), net)
-                    tip = (o * d[0], min(ys) if net.rail.up else max(ys))
-                    caps = [c for p in run for c in self.decaps.get(p, []) if c not in self.placed]
-                    if caps:
-                        cur = 1
-                        for c in caps:
-                            q = next(pp for pp in c.pins if pp.net is net)
-                            h, _ = self.hanger(q, s.part.block)
-                            b = h.bbox()
-                            x = math.ceil(cur + (-b[0] if d[0] > 0 else b[2]))
-                            h.shift(tip[0] + d[0] * x, tip[1])
-                            g.add(h)
-                            cur = x + math.ceil(b[2] if d[0] > 0 else -b[0]) + 1
-                        g.wire(tip[0], tip[1], tip[0] + d[0] * (cur + 1), tip[1], net)
-                        self.power(g, tip[0] + d[0] * (cur + 1), tip[1], net)
-                    else:
-                        self.rail(g, tip[0], tip[1], U if net.rail.up else D, net)
-                else:
-                    xs = [x - p0[0] for x, _ in pts]
-                    for x in xs:
-                        g.wire(x, 0, x, o * d[1], net)
-                    g.wire(min(xs), o * d[1], max(xs), o * d[1], net)
-                    caps = [c for p in run for c in self.decaps.get(p, []) if c not in self.placed]
-                    if caps:
-                        self.banks[s.part].append((net, caps))
-                        for c in caps:
-                            self.placed.add(c)
-                    want = U if net.rail.up else D
-                    if want != d:
-                        g.wire(max(xs), o * d[1], max(xs) + 2, o * d[1], net)
-                        self.power(g, max(xs) + 2, o * d[1], net)
-                    else:
-                        self.power(g, xs[len(xs) // 2] if len(xs) % 2 else xs[0], o * d[1], net)
-                out[run[0]] = g
-                for p in run[1:]:
-                    out[p] = None
-            run.clear()
-
+    def rail_runs(self, s: Sym, pins: list[Pin]) -> list[list[Pin]]:
+        """Neighbouring pins on the same rail: they share one power symbol (and its decoupling)."""
+        runs, run = [], []
         prev = None
         for p in sorted(pins, key=lambda p: s.pin_at(p)):
             pos = s.pin_at(p)
             ok = p.net is not None and p.net.rail is not None
             adj = prev is not None and abs(pos[0] - prev[0]) + abs(pos[1] - prev[1]) <= 2
-            if ok and run and run[0].net is p.net and adj:
+            if not (ok and run and run[0].net is p.net and adj):
+                if len(run) >= 2:
+                    runs.append(run)
+                run = []
+            if ok:
                 run.append(p)
-            else:
-                flush()
-                if ok:
-                    run.append(p)
             prev = pos
-        flush()
-        return out
+        if len(run) >= 2:
+            runs.append(run)
+        return runs
+
+    def rail_bus(self, s: Sym, run: list[Pin], d, hang: bool = True, symbol: bool = True) -> Group:
+        """The joined pins of a run, relative to its first pin: stubs, the line across them, the
+        power symbol. On a left or right side the decoupling hangs on the line's end (``hang``);
+        otherwise it goes into a row below the part."""
+        net = run[0].net
+        g = Group()
+        p0 = s.pin_at(run[0])
+        pts = [s.pin_at(p) for p in run]
+        o = 2
+        caps = [c for p in run for c in self.decaps.get(p, []) if c not in self.placed]
+        if d[0]:
+            ys = [y - p0[1] for _, y in pts]
+            for y in ys:
+                g.wire(0, y, o * d[0], y, net)
+            g.wire(o * d[0], min(ys), o * d[0], max(ys), net)
+            tip = (o * d[0], min(ys) if net.rail.up else max(ys))
+            if caps and hang:
+                cur = 1
+                for c in caps:
+                    q = next(pp for pp in c.pins if pp.net is net)
+                    h, _ = self.hanger(q, s.part.block)
+                    b = h.bbox()
+                    x = math.ceil(cur + (-b[0] if d[0] > 0 else b[2]))
+                    h.shift(tip[0] + d[0] * x, tip[1])
+                    g.add(h)
+                    cur = x + math.ceil(b[2] if d[0] > 0 else -b[0]) + 1
+                g.wire(tip[0], tip[1], tip[0] + d[0] * (cur + 1), tip[1], net)
+                self.power(g, tip[0] + d[0] * (cur + 1), tip[1], net)
+            else:
+                self.bank(s.part, net, caps)
+                self.rail(g, tip[0], tip[1], U if net.rail.up else D, net)
+        else:
+            xs = [x - p0[0] for x, _ in pts]
+            for x in xs:
+                g.wire(x, 0, x, o * d[1], net)
+            g.wire(min(xs), o * d[1], max(xs), o * d[1], net)
+            if not symbol:
+                return g
+            self.bank(s.part, net, caps)
+            want = U if net.rail.up else D
+            if want != d:
+                g.wire(max(xs), o * d[1], max(xs) + 2, o * d[1], net)
+                self.power(g, max(xs) + 2, o * d[1], net)
+            else:
+                self.power(g, self.bus_tee(xs), o * d[1], net)
+        return g
+
+    @staticmethod
+    def bus_tee(xs: list) -> int:
+        """Where the symbol stands on a line that joins pins: near the middle, but not straight
+        above a pin that has the line on both sides (four wires in one point read badly)."""
+        xs = sorted(xs)
+        if len(xs) < 3:
+            return xs[0]
+        mid = xs[len(xs) // 2]
+        return mid - 1 if mid - 1 > xs[len(xs) // 2 - 1] else xs[0]
+
+    def bank(self, part: Part, net: Net, caps: list[Part]) -> None:
+        """Decoupling capacitors that are not drawn at a pin: a row below the part."""
+        if caps:
+            self.banks[part].append((net, caps))
+            for c in caps:
+                self.placed.add(c)
+
+    # ------------------------------------------------------------------ supplies at pins on top and bottom
+    def supply_pin(self, g: Group, s: Sym, p: Pin, px: int, py: int, d, side: int) -> None:
+        net = p.net
+        caps = [c for c in self.decaps.get(p, []) if c not in self.placed]
+        if self.tapped(g, s, net, caps, px, py, d, side):
+            return
+        self.bank(s.part, net, caps)
+        sub = Group()
+        if d == U and net.name in self.sheet.flags and self.flag_here(net):
+            # a pin on top: the flag sits on it, the symbol beside it (below a part a flag would
+            # stand in the pin; it then gets a row of its own)
+            self.power(sub, 0, 0, net, flag=True)
+            n = self.flag_gap(net)
+            sub.wire(0, 0, 0, -1, net)
+            sub.wire(0, -1, n, -1, net)
+            self.rail(sub, n, -1, U if net.rail.up else D, net)
+        else:
+            self.rail(sub, 0, 0, d, net)
+        self.attach(g, sub, px, py, d, slide=False, net=net)
+
+    def supply_bus(self, g: Group, s: Sym, run: list[Pin], d, side: int) -> None:
+        net = run[0].net
+        px, py = s.pin_at(run[0])
+        caps = [c for p in run for c in self.decaps.get(p, []) if c not in self.placed]
+        xs = sorted(s.pin_at(p)[0] for p in run)
+        want = U if net.rail.up else D
+        if caps and len(caps) <= TAP_MAX and want == d:
+            bar = self.rail_bus(s, run, d, symbol=False).shift(px, py)
+            g.add(bar)
+            for sd in (side, -side):
+                if self.tapped(g, s, net, caps, xs[0] if sd < 0 else xs[-1], py + 2 * d[1], d, sd, riser=0):
+                    return
+            self.bank(s.part, net, caps)
+            sub = Group()
+            self.power(sub, 0, 0, net)
+            g.add(sub.shift(self.bus_tee(xs), py + 2 * d[1]))
+            return
+        g.add(self.rail_bus(s, run, d).shift(px, py))
+
+    def tapped(self, g: Group, s: Sym, net: Net, caps: list[Part], x: int, y: int, d, side: int, riser: int = 2) -> bool:
+        """Decoupling at a supply pin that leaves the part upwards or downwards: a line to the side
+        of the pin's wire with the capacitors hanging on it, the supply symbol where the line starts.
+        False (and nothing drawn) if there are too many capacitors or no room."""
+        want = U if net.rail.up else D
+        if not caps or len(caps) > TAP_MAX or want != d:
+            return False
+        was_flagged = net.name in self.flags_done
+        sub = Group()
+        y0 = riser * d[1]
+        sub.wire(0, 0, 0, y0, net)
+        cur, last = 2, 2
+        for c in caps:
+            q = next(pp for pp in c.pins if pp.net is net)
+            h, _ = self.hanger(q, s.part.block)
+            b = h.bbox()
+            last = math.ceil(cur + (-b[0] if side > 0 else b[2]))
+            h.shift(side * last, y0)
+            sub.add(h)
+            cur = last + math.ceil(b[2] if side > 0 else -b[0]) + 1
+        if riser:
+            sub.wire(0, y0, side * last, y0, net)
+            self.power(sub, 0, y0, net)
+        else:                                          # on the end of a line that joins pins: the symbol behind the capacitors
+            sub.wire(0, y0, side * (cur + 1), y0, net)
+            self.power(sub, side * (cur + 1), y0, net)
+        if self.attach(g, sub, x, y, d, slide=False, net=net, force=False):
+            return True
+        for c in caps:
+            self.placed.discard(c)
+        if not was_flagged:
+            self.flags_done.discard(net.name)
+        return False
 
     # ------------------------------------------------------------------ putting groups together
     def attach(self, g: Group, sub: Group, px: int, py: int, d, slide: bool = True, net: Net | None = None,
@@ -1063,7 +1237,7 @@ class SheetLayout:
                 if not g.hits(sub, dx, dy, at=(px, py)):
                     c = 1
                     if sl:
-                        for c in range(1, max(2, min(ext, 7))):      # where the wire turns: the first free place
+                        for c in range(1, max(2, min(ext, ELBOW_LANES))):      # where the wire turns: the first free place
                             elbow = Group()
                             self._elbow(elbow, px, py, d, ext, sl, net, c)
                             if not (g.hits(elbow, 0, 0, at=(px, py)) or sub.hits(elbow, -dx, -dy, at=(0, 0))):
@@ -1134,7 +1308,7 @@ class SheetLayout:
         reserved = {c for cs in self.decaps.values() for c in cs}
         trees: list[Group] = []
         hubs = sorted((p for p in block.parts if self.is_hub(p)),
-                      key=lambda p: (HUB_ORDER.get(p.prefix, 6), len(p.signal_nets()) == 0, p.order))
+                      key=lambda p: (0 if self.pin_mapped(p) else HUB_ORDER.get(p.prefix, 6), len(p.signal_nets()) == 0, p.order))
         for h in hubs:
             if h in self.placed:
                 continue
@@ -1209,13 +1383,24 @@ class SheetLayout:
         for net, cs in rows.items():
             g = self.cap_row(net, cs, block)
             if self.flag_here(net):
-                g.wire(-4, 0, 0, 0, net)
-                self.power(g, -4, 0, net, flag=True)
+                n = self.flag_gap(net)
+                g.wire(-n, 0, 0, 0, net)
+                self.power(g, -n, 0, net, flag=True)
             out.append(g)
         for p in other:
             self.placed.add(p)
             g = Group()
-            s = self.sym(g, p, 0, 0, 0, "", "hub" if len(p.pins) != 2 else "v")
+            rot, mir, style = 0, "", "hub"
+            conn = [q for q in p.pins if q.net is not None]
+            if len(p.pins) == 1 and conn and conn[0].net.rail is not None:
+                # one pin on a supply (a test point): the pin points at the supply symbol
+                o = self.orient(p, {conn[0]: U if conn[0].net.rail.up else D})
+                if o is not None:
+                    rot, mir, style = o[0], o[1], "v"
+            elif len(p.pins) == 2:
+                style = "h" if p.pins[0].exit(0, "")[0] else "v"
+            s = self.sym(g, p, 0, 0, rot, mir, style)
+            wide = max(len(p.name), len(p.value)) * CHAR / 2      # half the width of the texts above and below the part
             for q in p.pins:
                 px, py = s.pin_at(q)
                 d = s.pin_exit(q)
@@ -1223,7 +1408,12 @@ class SheetLayout:
                     if q.nc:
                         g.ncs.append(NoConn(px, py))
                 elif q.net.rail is not None:
-                    self.rail(g, px, py, d, q.net)
+                    if style == "h" and d[0]:           # a part between two supplies (a net tie): symbols clear of its texts
+                        n = max(2, math.ceil(wide + max(2.6, len(q.net.rail.value) * CHAR) / 2 + 0.6 - abs(px)))
+                        g.wire(px, py, px + n * d[0], py, q.net)
+                        self.power(g, px + n * d[0], py, q.net)
+                    else:
+                        self.rail(g, px, py, d, q.net)
                 else:
                     self.pend(g, px, py, d, q.net, q)
             out.append(g)
@@ -1238,11 +1428,12 @@ class SheetLayout:
                 continue
             self.flags_done.add(name)
             g = Group()
-            g.wire(0, 0, 6, 0, net)
+            n = self.flag_gap(net)
+            g.wire(0, 0, n, 0, net)
             self.power(g, 0, 0, net, flag=True)
             if net.rail is not None:
-                self.rail(g, 6, 0, U if net.rail.up else D, net)
+                self.rail(g, n, 0, U if net.rail.up else D, net)
             else:
-                self.pend(g, 6, 0, R, net, ("flag", name))
+                self.pend(g, n, 0, R, net, ("flag", name))
             out.append(g)
         return out

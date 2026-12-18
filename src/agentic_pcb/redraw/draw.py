@@ -46,6 +46,7 @@ class Pwr:
     x: int
     y: int
     flag: bool = False         # a PWR_FLAG instead of a rail symbol
+    side: int = 0              # 1 / -1: turned to point right / left (a pin in a tight column of pins)
 
 
 @dataclass(eq=False)
@@ -91,6 +92,7 @@ class Pend:
     key: object = None         # the pin (or trunk) whose cluster this point belongs to
     rect: list | None = None   # space kept free for the label
     block: object = None
+    limit: float = 1e9         # a routed wire from or to this point may cost at most this much
 
 
 @dataclass(eq=False)

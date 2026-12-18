@@ -207,6 +207,7 @@ class Router:
         net = p.net
         if not goal_pend and not any(w.net is net and conn.find((w.x1, w.y1)) != me for w in self.g.wires):
             return False                               # nothing of this net to reach on this page
+        max_cost = min(self.max_cost, p.limit)
         way_out = set()
         for q in [p] + list(goal_pend.values()):
             way_out.update((q.x + k * q.d[0], q.y + k * q.d[1]) for k in range(1, self.reach + 1))
@@ -232,7 +233,7 @@ class Router:
                 continue
             if c != start:
                 q = goal_pend.get(c)
-                if (q is not None and d == (-q.d[0], -q.d[1])) or wire_goal(c, d):
+                if (q is not None and d == (-q.d[0], -q.d[1]) and cost <= q.limit) or wire_goal(c, d):
                     found = (c, d)
                     break
                 if q is not None:
@@ -263,7 +264,7 @@ class Router:
                             continue
                         cross = 1
                 ncost = cost + 1 + (3 if nd != d else 0) + 5 * cross
-                if ncost > self.max_cost or best.get((nc, nd), 1e9) <= ncost:
+                if ncost > max_cost or best.get((nc, nd), 1e9) <= ncost:
                     continue
                 best[(nc, nd)] = ncost
                 prev[(nc, nd)] = (c, d)

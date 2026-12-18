@@ -87,12 +87,22 @@ def power_node(design: Design, sheet: SheetModel, libs: dict, p, ref: str, ids: 
     at = sx.first(fields.get("Value", []), "at") if "Value" in fields else None
     vx, vy = xform(float(at[1]), float(at[2]), rot, "") if at else (0.0, -3.5)
     x, y = p.x * G, p.y * G
+    angle, eff = "0", _effects()
+    if getattr(p, "side", 0) and not p.flag and at:
+        # turned on its side: the name follows the symbol on the same line
+        rot = next((r for r in (90, 270) if xform(float(at[1]), float(at[2]), r, "")[0] * p.side > 0), 90)
+        reach = max(abs(float(at[1])), abs(float(at[2])))
+        vx, vy = p.side * (reach - 0.6), 0.0
+        just = "l" if p.side > 0 else "r"
+        if rot == 90:                               # KiCad turns the text with the symbol
+            just = {"l": "r", "r": "l"}[just]
+        angle, eff = "90", _effects(just)
     n = ["symbol", ["lib_id", sx.Q(lib_id)], ["at", mm(p.x), mm(p.y), str(rot)], ["unit", "1"],
          ["exclude_from_sim", "no"], ["in_bom", "no" if p.flag else "yes"], ["on_board", "yes"], ["dnp", "no"],
          ["uuid", ids("pwr")],
          ["property", sx.Q("Reference"), sx.Q(ref), ["at", mm(p.x), mm(p.y), "0"], _effects(hide=True)],
-         ["property", sx.Q("Value"), sx.Q(value), ["at", sx.num(round(x + vx, 3)), sx.num(round(y + vy, 3)), "0"],
-          _effects()]]
+         ["property", sx.Q("Value"), sx.Q(value), ["at", sx.num(round(x + vx, 3)), sx.num(round(y + vy, 3)), angle],
+          eff]]
     for name in ("Footprint", "Datasheet", "Description"):
         text = str(fields[name][2]) if name in fields and name == "Description" else ""
         n.append(["property", sx.Q(name), sx.Q(text), ["at", mm(p.x), mm(p.y), "0"], _effects(hide=True)])
