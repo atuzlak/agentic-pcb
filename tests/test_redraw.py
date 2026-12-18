@@ -136,3 +136,54 @@ def test_choose_takes_the_smallest_paper_and_keeps_the_title_block_free():
     assert paper == "A3" and pos == [(0, 0), (0, 135), (105, 0)]
     assert pack.choose([[(100, 130)], [(205, 60)], [(100, 130)]], reorder=False)[0] == "A2"
     assert pack.choose([[(1e5, 10)]]) is None
+
+
+def _top_case():
+    from agentic_pcb.redraw import top
+
+    class S:
+        def __init__(self, name):
+            self.name = name
+
+        def __repr__(self):
+            return self.name
+    a, b, c, d = S("a"), S("b"), S("c"), S("d")
+    n = {k: Net(k) for k in ("ab1", "ab2", "ac", "ad", "bd", "cd", "solo")}
+    ports = {a: [n["ab1"], n["ab2"], n["ac"], n["ad"]], b: [n["ab1"], n["ab2"], n["bd"]],
+             c: [n["ac"], n["cd"]], d: [n["ad"], n["bd"], n["cd"], n["solo"]]}
+    driver = {n["ab1"]: a, n["ab2"]: a, n["ac"]: a, n["ad"]: a, n["bd"]: b, n["cd"]: c}
+    size = lambda s, nl, nr: (26, 2 * max(nl, nr, 1) + 2, 3)        # noqa: E731
+    return top, top.plan([a, b, c, d], ports, driver, size), n, (a, b, c, d)
+
+
+def test_top_sheet_plan_layers_lanes_and_parallel_pins():
+    top, tp, n, (a, b, c, d) = _top_case()
+    box = {nd.sheet: nd for nd in tp.boxes}
+    assert [box[s].layer for s in (a, b, c, d)] == [0, 1, 1, 2]       # a drives b and c, they drive d
+    assert box[a].left == [] and set(box[a].right) == {n["ab1"], n["ab2"], n["ac"], n["ad"]}
+    assert n["solo"] in tp.open and n["solo"] in box[d].left           # one sheet only: left to the labels
+    # the two nets from a to b keep their order at both ends, so they run in parallel
+    ia, ib = box[a].right.index, box[b].left.index
+    assert (ia(n["ab1"]) < ia(n["ab2"])) == (ib(n["ab1"]) < ib(n["ab2"]))
+    # the net from a to d passes the middle column on a lane of its own, outside the boxes
+    lanes = [w for w in tp.wires if w[4] is n["ad"] and w[1] == w[3] and w[0] == box[b].x and w[2] == box[b].x + box[b].w]
+    assert len(lanes) == 1
+    y = lanes[0][1]
+    assert all(not (nd.y - 3 <= y <= nd.y + nd.h + 3) for nd in (box[b], box[c]))
+
+
+def test_top_sheet_plan_wires_join_the_right_pins_and_nothing_else():
+    top, tp, n, sheets = _top_case()
+    g = Group()
+    for w in tp.wires:
+        g.wire(*w)
+    terms = []
+    for nd in tp.boxes:
+        terms += [(nd.x, nd.pin_y(m, "l"), m) for m in nd.left] + [(nd.x + nd.w, nd.pin_y(m, "r"), m) for m in nd.right]
+    warnings = []
+    assert sanitize(g, warnings, "top", terms) == 0, warnings           # no wire touches another net
+    conn = Conn(g, terms)
+    assert not conn.shorts()
+    for net in n.values():
+        pieces = {conn.find((x, y)) for x, y, m in terms if m is net}
+        assert len(pieces) == 1, net                                   # every net with two sheets is one piece

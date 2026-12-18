@@ -19,7 +19,7 @@ from pathlib import Path
 
 from .. import netlist_equivalence as neq
 from ..kicad import netlist as knl
-from . import circuit, library, pack as pk, source, sx, write
+from . import circuit, library, pack as pk, source, sx, top, write
 from .draw import Frame, Group, Label, Note, Pend, label_rect
 from .layout import SheetLayout
 from .model import CHAR, G, L, R, Design, Net, SheetModel
@@ -275,53 +275,41 @@ class Engine:
     def root_sheet(self) -> tuple[list, dict]:
         design, root = self.design, self.design.root
         groups, _ = self.blocks(root) if root.blocks else ([], None)
-        # columns by signal flow: a sheet stands right of the sheets that drive it
-        layer = {s: 0 for s in self.order}
-        idx = {s: i for i, s in enumerate(self.order)}
-        for _ in range(len(self.order)):
-            for s in self.order:
-                for net in self.ports.get(s, []):
-                    d = self.driver.get(net)
-                    if d in idx and d is not s and idx[d] < idx[s]:
-                        layer[s] = max(layer[s], layer[d] + 1)
-        boxes = []
-        cols: dict[int, list] = {}
-        for s in self.order:
-            cols.setdefault(layer[s], []).append(s)
+        descs = {s: self.note(root.sheet_notes.get(s.name, "")) for s in self.order}
+
+        def box_size(s, n_left, n_right):
+            names = self.texts.get(s, {})
+            nets = self.ports.get(s, [])
+            longest = max([len(names.get(n, n.short)) for n in nets] or [0])
+            both = n_left and n_right
+            w = max(26, math.ceil(longest * CHAR * (2 if both else 1) + 8), math.ceil(len(s.name) * 1.4) + 2)
+            dw, dh = note_size(descs[s]) if descs[s] else (0, 0)
+            return max(w, math.ceil(dw) + 1), 2 * max(n_left, n_right, 1) + 2, (math.ceil(dh) + 1 if descs[s] else 0) + 3
+
+        tp = top.plan(self.order, self.ports, self.driver, box_size, self.opts)
         g = Group()
-        x = 0
-        gap = self.opts.get("root_gap", 36)
-        for c in sorted(cols):
-            y = 0
-            col_w = 0
-            for s in cols[c]:
-                nets = self.ports.get(s, [])
-                names = self.texts.get(s, {})
-                ins = [n for n in nets if self.shape_of(n, s) == "input"]
-                outs = [n for n in nets if self.shape_of(n, s) == "output"]
-                ins.sort(key=lambda n: (layer.get(self.driver.get(n), 0), idx.get(self.driver.get(n), 0), n.name))
-                longest = lambda ns: max([len(names.get(n, n.short)) for n in ns] or [0])   # noqa: E731
-                w = max(26, math.ceil((longest(ins) + longest(outs)) * CHAR + 8), math.ceil(len(s.name) * 1.4) + 2)
-                h = 2 * max(len(ins), len(outs), 1) + 2
-                desc = self.note(root.sheet_notes.get(s.name, ""))
-                dh = math.ceil(note_size(desc)[1]) + 1 if desc else 0
-                w = max(w, math.ceil(note_size(desc)[0]) + 1 if desc else 0)
-                by = y + dh + 3
-                if desc:
-                    g.notes.append(Note(desc, x, by - 2.6 - dh))
-                    g.rect(x, by - 2.6 - dh, x + w, by)
-                pins = [(n, x, by + 2 + 2 * i, L) for i, n in enumerate(ins)]
-                pins += [(n, x + w, by + 2 + 2 * i, R) for i, n in enumerate(outs)]
-                boxes.append({"sheet": s, "x": x, "y": by, "w": w, "h": h, "pins": pins, "names": names})
-                g.rect(x, by - 2.5, x + w, by + h + 2.5)
-                for n, px, py, d in pins:
-                    r = label_rect(px + 2 * d[0], py, d, names.get(n, n.short), "local")
-                    p = Pend(n, px, py, d, key=("sheet pin", s.name, n.name), rect=r)
+        boxes = []
+        for nd in tp.boxes:
+            s, names = nd.sheet, self.texts.get(nd.sheet, {})
+            if descs[s]:
+                dh = math.ceil(note_size(descs[s])[1]) + 1
+                g.notes.append(Note(descs[s], nd.x, nd.y - 2.6 - dh))
+                g.rect(nd.x, nd.y - 2.6 - dh, nd.x + nd.w, nd.y)
+            pins = [(n, nd.x, nd.pin_y(n, "l"), L) for n in nd.left] + [(n, nd.x + nd.w, nd.pin_y(n, "r"), R) for n in nd.right]
+            boxes.append({"sheet": s, "x": nd.x, "y": nd.y, "w": nd.w, "h": nd.h, "pins": pins, "names": names})
+            g.rect(nd.x, nd.y - 2.5, nd.x + nd.w, nd.y + nd.h + 2.5)
+        for x1, y1, x2, y2, net in tp.wires:
+            g.wire(x1, y1, x2, y2, net)
+        # last check, as for every block: a wire that would touch another net is taken out again
+        sanitize(g, design.warnings, "top sheet", [(x, y, n) for b in boxes for n, x, y, _ in b["pins"]])
+        conn = Conn(g, terminals_of(g, boxes))
+        for b in boxes:
+            for n, px, py, d in b["pins"]:
+                pieces = {conn.find((x, y)) for bb in boxes for m, x, y, _ in bb["pins"] if m is n}
+                if n in tp.open or len(pieces) > 1 or groups:
+                    r = label_rect(px + 2 * d[0], py, d, b["names"].get(n, n.short), "local")
                     g.rects.append(r)
-                    g.pends.append(p)
-                y = by + h + 8
-                col_w = max(col_w, w)
-            x += col_w + gap
+                    g.pends.append(Pend(n, px, py, d, key=("sheet pin", b["sheet"].name, n.name), rect=r))
         head = [self.note(n) for n in root.notes]
         head_h = sum(note_size(n)[1] + 1 for n in head)
         marker = g.rect(0, 0, 1, 1)
@@ -337,7 +325,7 @@ class Engine:
             b["y"] += dy
             b["pins"] = [(n, px + dx, py + dy, d) for n, px, py, d in b["pins"]]
         terms = terminals_of(g, boxes)
-        if self.opts.get("route", True):
+        if self.opts.get("route", True) and g.pends:
             Router(g, terms, self.opts.get("max_route_root", 200), clear=1.0).route_all()
         warn: list = []
         stats = finish_nets(g, terms, lambda net: False, lambda net: "local", warn)

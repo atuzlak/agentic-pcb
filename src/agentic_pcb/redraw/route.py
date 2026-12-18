@@ -65,13 +65,26 @@ class Conn:
         return out
 
 
-def sanitize(g: Group, warnings: list, where: str = "") -> int:
+class _Point:
+    """A connection point that is not a symbol pin (a sheet pin), for the checks below."""
+
+    def __init__(self, net, x, y):
+        self.net, self.x, self.y = net, x, y
+
+    def __repr__(self) -> str:
+        return f"sheet pin {self.net.short if self.net else '?'}"
+
+
+def sanitize(g: Group, warnings: list, where: str = "", extra: list | None = None) -> int:
     """Last line of defence of the placement: a wire that would touch a pin or a wire of another
-    net is taken out again (its two sides are then joined by name), and reported. Returns how many."""
+    net is taken out again (its two sides are then joined by name), and reported. Returns how many.
+    ``extra``: more connection points as (x, y, net), e.g. sheet pins."""
     pins = {}
     for s in g.syms:
         for p in s.part.pins:
             pins.setdefault(s.pin_at(p), []).append(p)
+    for x, y, net in extra or []:
+        pins.setdefault((x, y), []).append(_Point(net, x, y))
     for at, ps in pins.items():
         if len({id(p.net) for p in ps}) > 1 or (len(ps) > 1 and ps[0].net is None):
             raise RuntimeError(f"{where}: pins of different nets on one point {at}: {ps}")
