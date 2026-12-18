@@ -247,3 +247,21 @@ def test_four_layer_board_needs_its_ground_plane_and_inner_gerbers(tmp_path):
     cfg6 = board_project(tmp_path / "six", 6) if (tmp_path / "six").mkdir() is None else None
     _, res = engine(cfg6).run_checks("pcb")
     assert any(r.name == "copper layers: one of 2, 4" and not r.ok for r in res)
+
+
+def test_a_role_or_variant_named_like_a_folder_of_the_project_is_still_found(tmp_path, monkeypatch):
+    """`agentic-pcb start` in a project that already has docs/ and firmware/ looked up the role 'docs'
+    and got the folder (found by the replay of the reference design, 2026-12-18)."""
+    from agentic_pcb.config import find_resource
+    from agentic_pcb.tracking import run_config
+    for d in ("docs", "firmware", "default"):
+        (tmp_path / d).mkdir()
+    monkeypatch.chdir(tmp_path)
+    assert find_resource("agents", "docs").name == "docs.md"
+    assert find_resource("variants", "default").name == "default.yaml"
+    (tmp_path / "p").mkdir()
+    cfg = make_project(tmp_path / "p", "phases:\n  a:\n    agent: docs\n    deps: []\n    checks: []\n")
+    prof = tmp_path / "p" / "profile" / "profile.yaml"
+    prof.write_text(prof.read_text() + "roles: [docs, firmware]\n")
+    conf = run_config(Engine(Project.load(config=cfg)))
+    assert {"agents/docs.md", "agents/firmware.md", "agents/reviewer.md"} <= set(conf["prompt_sha256"])

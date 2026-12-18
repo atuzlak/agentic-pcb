@@ -21,8 +21,8 @@ SEARCH = [Path(p) for p in os.environ.get("AGENTIC_PCB_PATH", "").split(os.paths
 def find_resource(kind: str, name: str) -> Path:
     """profiles/<name>, variants/<name>.yaml, agents/<name>.md in AGENTIC_PCB_PATH, the checkout, package data."""
     p = Path(name)
-    if p.exists():
-        return p.resolve()
+    if p.is_file() or (kind == "profiles" and p.is_dir()):      # an explicit path; only a profile is a folder
+        return p.resolve()                                      # (a role 'docs' is not the project's docs/ folder)
     for base in SEARCH:
         for cand in (base / kind / name, base / kind / f"{name}.yaml", base / kind / f"{name}.md"):
             if cand.exists():

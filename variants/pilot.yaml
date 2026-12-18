@@ -1,0 +1,17 @@
+# First real run with a model: tests the chain (driver, Agent SDK sessions, gates, budget), on a small spec.
+# Cheap models for the design roles, a strong reviewer, at most 3 attempts per phase, one phase at a time,
+# USD 25 for the run. The schematic readability gate is reported but does not block here: the gate of the
+# default variant (score 80, no crossings, ...) is not calibrated; 2.5 % of the human designs of the
+# baseline pass all its conditions (DEVLOG 2026-12-18), so it would stop the first run at the schematic
+# phase. Use `low-cost` or `default` for the strict gates, `redraw-auto` for the redraw engine in the loop.
+extends: low-cost
+name: pilot
+description: first real run; low-cost models, 3 attempts, USD 25 cap; readability reported, not gating
+max_attempts: 3
+budget_usd_per_run: 25
+budget_usd_per_month: 100
+budget_usd_per_provider_month: {anthropic: 100}
+check_options:
+  schematic_readability: {min_score: 0, max: {}, min: {}}
+driver:
+  max_parallel: 1

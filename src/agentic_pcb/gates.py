@@ -339,6 +339,6 @@ class Engine:
         self.rec.log("model_session", role=role, agent=agent, returncode=meta.get("returncode"),
                      duration_s=meta.get("duration_s"), is_error=data.get("is_error"),
                      num_turns=data.get("num_turns"), reported_cost_usd=data.get("total_cost_usd"))
-        if agent == "claude" and data:
+        if agent in ("claude", "claude-sdk") and data:       # same result shape (adapters/claude_sdk_runner.py)
             for model, usage in usage_from_claude_json(data):
-                self.record_usage(role, model, usage, source="claude -p result")
+                self.record_usage(role, model, usage, source=f"{agent} result")

@@ -412,3 +412,22 @@ def test_agent_sdk_runner_without_credentials_stops_the_run(tmp_path, monkeypatc
     assert res["status"] == "error" and res["exit"] == 5, out
     assert "ANTHROPIC_API_KEY is not set" in res["reason"]
     assert e.state.data["phases"]["a"]["attempts"] == 0 and e.spend_status()["run_usd"] == 0
+
+
+def test_shipped_variants_for_the_driver(tmp_path):
+    """`pilot` (first real run: capped, readability reported only) and `redraw-auto` (redraw step) load
+    and say what their headers say; the plan of a general-profile project shows the step."""
+    from agentic_pcb.config import Variant
+    pilot = Variant.load("pilot")
+    assert (pilot.budget_usd_per_run, pilot.max_attempts) == (25, 3)
+    assert pilot.role("schematic")["agent"] == "claude-sdk" and pilot.role("reviewer")["model"] == "opus"
+    assert pilot.raw["check_options"]["schematic_readability"]["min_score"] == 0
+    assert pilot.raw["driver"]["max_parallel"] == 1
+    auto = Variant.load("redraw-auto")
+    assert auto.raw["driver"]["post_work"]["schematic"] == [{"step": "redraw", "adopt": "if_better"}]
+    added = [c["check"] for c in auto.raw["gates"]["schematic"]["add"]]
+    assert {"netlist_equivalence", "erc_baseline", "schematic_readability"} <= set(added)
+    root = tmp_path / "board"
+    assert main(["init", str(root), "--variant-name", "redraw-auto"]) == 0
+    plan = driver.Driver(engine(root / "agentic-pcb.yaml")).plan_text()
+    assert "then:   redraw" in plan and "netlist_equivalence, erc_baseline" in plan
