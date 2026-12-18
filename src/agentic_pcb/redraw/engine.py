@@ -19,17 +19,17 @@ from pathlib import Path
 
 from .. import netlist_equivalence as neq
 from ..kicad import netlist as knl
-from . import circuit, library, source, sx, write
+from . import circuit, library, pack as pk, source, sx, write
 from .draw import Frame, Group, Label, Note, Pend, label_rect
 from .layout import SheetLayout
 from .model import CHAR, G, L, R, Design, Net, SheetModel
+from .pack import MARGIN, PAPERS
 from .route import Conn, Router, finish_nets, sanitize
 
-PAPERS = [("A4", 297, 210), ("A3", 420, 297), ("A2", 594, 420), ("A1", 841, 594), ("A0", 1189, 841)]
-MARGIN = 12                    # grid units from the sheet edge to the drawing
-TITLE_BLOCK = 30               # grid units kept free at the bottom for the title block
 LINE = 1.65                    # line pitch of a note, grid units
 NOTE_CHAR = 0.86
+TREE_GAP = 4                   # between the pieces of a block
+BLOCK_GAP = 5                  # between framed blocks
 
 
 @dataclass
@@ -59,30 +59,65 @@ def terminals_of(g: Group, boxes: list | None = None) -> list:
     return out
 
 
-def pack(groups: list[Group], width: float, gap: int = 4) -> Group:
-    """Shelf packing in the given order: rows from left to right, top to bottom."""
+def size_of(g: Group) -> tuple[int, int]:
+    b = g.bbox()
+    return math.ceil(b[2] - b[0]), math.ceil(b[3] - b[1])
+
+
+def arrange(groups: list[Group], pos: list[tuple[int, int]]) -> Group:
+    """Move every group to its position (top left corner of its area) and merge them."""
     out = Group()
-    x = y = 0
-    row_h = 0
-    for g in groups:
+    for g, (x, y) in zip(groups, pos):
         b = g.bbox()
-        w, h = math.ceil(b[2] - b[0]), math.ceil(b[3] - b[1])
-        if x > 0 and x + w > width:
-            x, y, row_h = 0, y + row_h + gap, 0
         g.shift(x - math.floor(b[0]), y - math.floor(b[1]))
         out.add(g)
-        x += w + gap
-        row_h = max(row_h, h)
     return out
 
 
-def target_width(groups: list[Group], aspect: float, limit: float) -> float:
-    area = widest = 0.0
-    for g in groups:
-        b = g.bbox()
-        area += (b[2] - b[0] + 4) * (b[3] - b[1] + 4)
-        widest = max(widest, b[2] - b[0])
-    return max(widest, min(limit, math.sqrt(area * aspect)))
+def pack(groups: list[Group], width: float, gap: int = TREE_GAP) -> Group:
+    """Reading order within ``width``: rows from left to right, small groups under one another."""
+    pos, _, _ = pk.flow([size_of(g) for g in groups], width, gap)
+    return arrange(groups, pos)
+
+
+@dataclass
+class Draft:
+    """A block whose pieces are laid out but not yet packed: it can still take several shapes."""
+    block: object
+    trees: list
+    title: str
+    notes: list
+    where: str
+    widths: list = field(default_factory=list)          # width limit of each shape
+    shapes: list = field(default_factory=list)          # (w, h) of the framed block for each width
+
+
+def frame_size(w: float, h: float, title: str, notes: list[str]) -> tuple[int, int]:
+    """Size of a block of content w x h once it has its frame, title and notes (see frame_block)."""
+    if not title:
+        return math.ceil(w), math.ceil(h)
+    fw = max(w + 4, len(title) * NOTE_CHAR * 1.6 + 4, *(note_size(n)[0] + 4 for n in notes or [""]))
+    fh = 6 + h + 2 + sum(note_size(n)[1] + 1 for n in notes) + 0.5
+    return math.ceil(fw), math.ceil(fh)
+
+
+def shapes_of(sizes: list[tuple[int, int]], title: str, notes: list[str], grow: int = 2):
+    """The shapes a block can take: its pieces flowed into several widths. Returns (widths, shapes),
+    without shapes that are no smaller than another in both directions."""
+    if not sizes:
+        return [0], [frame_size(0, 0, title, notes)]
+    widest = max(w for w, _ in sizes)
+    area = sum((w + TREE_GAP) * (h + TREE_GAP) for w, h in sizes)
+    cands = {widest, sum(w + TREE_GAP for w, _ in sizes)}
+    cands |= {max(widest, math.ceil(math.sqrt(area * k))) for k in (0.35, 0.6, 1.0, 1.6, 2.5, 4.0, 7.0)}
+    seen: dict = {}
+    for c in sorted(cands):
+        _, tw, th = pk.flow(sizes, c, TREE_GAP)
+        seen.setdefault(frame_size(tw + grow, th + grow, title, notes), c)
+    keep = [(sh, c) for sh, c in seen.items()
+            if not any(o != sh and o[0] <= sh[0] and o[1] <= sh[1] for o in seen)]
+    keep.sort()
+    return [c for _, c in keep], [sh for sh, _ in keep]
 
 
 def note_size(text: str, size: float = 1.0) -> tuple[float, float]:
@@ -151,41 +186,74 @@ class Engine:
         return text
 
     # -- one sheet with parts
-    def blocks(self, sheet: SheetModel, limit: float = 330) -> tuple[list[Group], SheetLayout]:
+    def drafts(self, sheet: SheetModel) -> list[Draft]:
+        """Every block of the sheet laid out piece by piece, with the shapes it can take."""
         lay = SheetLayout(self.design, sheet, self.opts)
         out = []
         for i, block in enumerate(sheet.blocks):
             trees = lay.layout_block(block)
             if i == len(sheet.blocks) - 1:
                 trees += lay.flag_rows()
-            g = pack(trees, target_width(trees, self.opts.get("block_aspect", 1.6), limit))
-            sanitize(g, self.design.warnings, f"{sheet.name or 'top sheet'}, block {i + 1}")
-            if self.opts.get("route", True):
-                Router(g, terminals_of(g), self.opts.get("max_route", 70)).route_all()
-            if block.title:
-                g = frame_block(g, block.title, [self.note(n) for n in block.notes])
-            out.append(g)
-        return out, lay
+            d = Draft(block, trees, block.title, [self.note(n) for n in block.notes],
+                      f"{sheet.name or 'top sheet'}, block {i + 1}")
+            d.widths, d.shapes = shapes_of([size_of(t) for t in trees], d.title, d.notes)
+            out.append(d)
+        return out
 
-    def page(self, groups: list[Group], extra_h: float = 0) -> tuple[Group, str]:
-        for name, pw, ph in PAPERS:
-            w, h = pw / G - 2 * MARGIN, ph / G - 2 * MARGIN - TITLE_BLOCK - extra_h
-            if any(g.bbox()[2] - g.bbox()[0] > w for g in groups):
-                continue
-            g = pack(groups, w, gap=5)
-            if g.bbox()[3] <= h:
-                break
-        else:
-            name = "A0"
-            g = pack(groups, PAPERS[-1][1] / G - 2 * MARGIN, gap=5)
-            self.design.warnings.append("the drawing is larger than an A0 sheet")
-        g.shift(MARGIN, MARGIN + math.ceil(extra_h))
-        return g, name
+    def build(self, d: Draft, k: int) -> Group:
+        """The block in its k-th shape: pieces packed, open connections wired, frame and notes."""
+        g = pack(d.trees, d.widths[k])
+        sanitize(g, self.design.warnings, d.where)
+        if self.opts.get("route", True):
+            Router(g, terminals_of(g), self.opts.get("max_route", 70)).route_all()
+        if d.title:
+            g = frame_block(g, d.title, d.notes)
+        return g
+
+    def blocks(self, sheet: SheetModel, limit: float = 330) -> tuple[list[Group], None]:
+        """Blocks in one middle shape each (used where the page is shared with other things)."""
+        out = []
+        for d in self.drafts(sheet):
+            ok = [k for k, w in enumerate(d.widths) if w <= limit] or [0]
+            out.append(self.build(d, ok[len(ok) // 2]))
+        return out, None
+
+    def page(self, groups: list[Group], extra_h: float = 0, pos: list | None = None,
+             paper: str | None = None, top: bool = True) -> tuple[Group, str]:
+        """Put the groups on the smallest paper that holds them, clear of the title block.
+        ``extra_h`` is kept free above (``top``) or below them; ``pos`` and ``paper``: a planned
+        arrangement, kept if the groups still fit it."""
+        sizes = [size_of(g) for g in groups]
+        if pos is not None and paper is not None:
+            w, h = pk.usable(next(p for p in PAPERS if p[0] == paper), extra_h)
+            clear = all(a[0] + sa[0] + BLOCK_GAP <= b[0] or b[0] + sb[0] + BLOCK_GAP <= a[0]
+                        or a[1] + sa[1] + BLOCK_GAP <= b[1] or b[1] + sb[1] + BLOCK_GAP <= a[1]
+                        for i, (a, sa) in enumerate(zip(pos, sizes)) for b, sb in list(zip(pos, sizes))[i + 1:])
+            if not (clear and pk.fits(sizes, pos, w, h)):
+                pos = None
+        if pos is None:
+            res = pk.choose([[s] for s in sizes], extra_h, BLOCK_GAP)
+            if res is None:
+                paper = "A0"
+                pos, _, _ = pk.flow(sizes, pk.usable(PAPERS[-1])[0], BLOCK_GAP)
+                self.design.warnings.append("the drawing is larger than an A0 sheet")
+            else:
+                paper, _, pos = res
+        g = arrange(groups, pos)
+        g.shift(MARGIN, MARGIN + (math.ceil(extra_h) if top else 0))
+        return g, paper
 
     def sub_sheet(self, sheet: SheetModel, no: int) -> tuple[list, dict]:
-        groups, _ = self.blocks(sheet)
+        drafts = self.drafts(sheet)
         notes = [self.note(n) for n in sheet.notes]
-        g, paper = self.page(groups)
+        notes_h = sum(note_size(n)[1] + 1 for n in notes) + (3 if notes else 0)
+        plan = pk.choose([d.shapes for d in drafts], notes_h, BLOCK_GAP)
+        if plan is None:
+            groups = [self.build(d, len(d.shapes) // 2) for d in drafts]
+            g, paper = self.page(groups, notes_h, top=False)
+        else:
+            groups = [self.build(d, k) for d, k in zip(drafts, plan[1])]
+            g, paper = self.page(groups, notes_h, pos=plan[2], paper=plan[0], top=False)
         y = math.ceil(g.bbox()[3]) + 3
         for n in notes:
             g.notes.append(Note(n, MARGIN, y))

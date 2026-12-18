@@ -109,3 +109,30 @@ def test_redraw_small_design_end_to_end(kicad, tmp_path):
     assert again.out_root.read_text() == text
     with pytest.raises(Exception):
         engine.redraw(src, src.parent)                     # never writes over the source
+
+
+def test_flow_puts_small_boxes_under_one_another():
+    from agentic_pcb.redraw import pack
+    pos, w, h = pack.flow([(40, 60), (20, 20), (20, 20), (30, 50)], width=100, gap=4)
+    assert pos == [(0, 0), (44, 0), (44, 24), (68, 0)]         # the third box goes under the second
+    assert (w, h) == (98, 60)
+    pos, w, h = pack.flow([(40, 60), (20, 20), (20, 20), (30, 50)], width=100, gap=4, stack=False)
+    assert pos[2] == (68, 0) and pos[3] == (0, 64)             # plain rows need a second row
+
+
+def test_choose_takes_the_smallest_paper_and_keeps_the_title_block_free():
+    from agentic_pcb.redraw import pack
+    a4_w, a4_h = pack.usable(pack.PAPERS[0])
+    paper, choice, pos = pack.choose([[(100, 60)], [(100, 60)]])
+    assert paper == "A4" and pos == [(0, 0), (105, 0)]
+    # a block that only fits beside the other in its flat shape
+    paper, choice, pos = pack.choose([[(140, 100)], [(140, 100), (50, 110)]])
+    assert paper == "A4" and choice == [0, 1]
+    # full width at full height would lie on the title block: next paper
+    assert pack.choose([[(a4_w, a4_h)]])[0] == "A3"
+    assert pack.choose([[(a4_w - pack.CORNER[0] - 1, a4_h)]])[0] == "A4"
+    # the order is given up only when that saves a paper size: tall, wide, tall
+    paper, _, pos = pack.choose([[(100, 130)], [(205, 60)], [(100, 130)]])
+    assert paper == "A3" and pos == [(0, 0), (0, 135), (105, 0)]
+    assert pack.choose([[(100, 130)], [(205, 60)], [(100, 130)]], reorder=False)[0] == "A2"
+    assert pack.choose([[(1e5, 10)]]) is None
