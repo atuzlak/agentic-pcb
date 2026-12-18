@@ -158,7 +158,7 @@ class Engine:
             trees = lay.layout_block(block)
             if i == len(sheet.blocks) - 1:
                 trees += lay.flag_rows()
-            g = pack(trees, target_width(trees, self.opts.get("block_aspect", 2.2), limit))
+            g = pack(trees, target_width(trees, self.opts.get("block_aspect", 1.6), limit))
             sanitize(g, self.design.warnings, f"{sheet.name or 'top sheet'}, block {i + 1}")
             if self.opts.get("route", True):
                 Router(g, terminals_of(g), self.opts.get("max_route", 70)).route_all()
@@ -222,7 +222,7 @@ class Engine:
             cols.setdefault(layer[s], []).append(s)
         g = Group()
         x = 0
-        gap = self.opts.get("root_gap", 34)
+        gap = self.opts.get("root_gap", 36)
         for c in sorted(cols):
             y = 0
             col_w = 0
@@ -251,7 +251,7 @@ class Engine:
                     p = Pend(n, px, py, d, key=("sheet pin", s.name, n.name), rect=r)
                     g.rects.append(r)
                     g.pends.append(p)
-                y = by + h + 6
+                y = by + h + 8
                 col_w = max(col_w, w)
             x += col_w + gap
         head = [self.note(n) for n in root.notes]
@@ -270,7 +270,7 @@ class Engine:
             b["pins"] = [(n, px + dx, py + dy, d) for n, px, py, d in b["pins"]]
         terms = terminals_of(g, boxes)
         if self.opts.get("route", True):
-            Router(g, terms, self.opts.get("max_route_root", 160)).route_all()
+            Router(g, terms, self.opts.get("max_route_root", 200), clear=1.0).route_all()
         warn: list = []
         stats = finish_nets(g, terms, lambda net: False, lambda net: "local", warn)
         self.label_texts(g, root)

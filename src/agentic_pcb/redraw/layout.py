@@ -679,7 +679,18 @@ class SheetLayout:
                     if buses[p] is not None:                 # joined pins: the group belongs exactly here
                         g.add(buses[p].shift(px, py))
                     continue
-                start = 2 * taps[p] + (1 if taps[p] else 0)
+                start = 0
+                if p.net is None:                           # nothing to draw but the no-connect flag
+                    if p.nc:
+                        g.ncs.append(NoConn(px, py))
+                    continue
+                if taps[p] and p.net is not None:          # feedback taps sit on a stub; the net goes on behind it
+                    n = 2 * taps[p] + 1
+                    g.wire(px, py, px + n * d[0], py + n * d[1], p.net)
+                    sub = self.pin_group(p, d, block, 0)
+                    if sub is not None:
+                        self.attach(g, sub, px + n * d[0], py + n * d[1], d, slide=False, net=p.net)
+                    continue
                 if p.net is not None and p.net.rail is None and (pin_style or self.pin_label_only(p, block)):
                     self.pend(g, px, py, d, p.net, p)
                     continue

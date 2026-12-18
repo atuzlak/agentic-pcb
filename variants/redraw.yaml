@@ -1,0 +1,23 @@
+# Redraw workflow: the circuit is already decided (a netlist or an older schematic); the schematic
+# phase only draws it. The gate holds the drawing to three things: it is the same circuit, ERC
+# shows nothing new, and it is readable. `agentic-pcb redraw <src.kicad_sch> <out_dir>` produces a
+# first drawing and the reference files: copy <out_dir>/.redraw/source/netlist.xml and erc.json
+# to reference/ in the project.
+name: redraw
+extends: default
+description: default gates + the schematic must be electrically identical to reference/netlist.xml
+gates:
+  schematic:
+    add:
+      - check: netlist_equivalence
+        reference: reference/netlist.xml
+      - check: erc_baseline
+        reference: reference/erc.json
+      - check: schematic_readability
+        min_score: 60
+        max: {off_grid: 0, unannotated: 0, power_symbols_misoriented: 0, small_label_only_share: 0.1}
+        min: {interface_visibility: 0.8}
+      - check: project_hygiene
+        required: ["{kicad_project}", "{schematic}", SPEC.md, DECISIONS.md, docs, .gitignore]
+        source_dirs: [hardware, sim]
+        bom_fields: [MPN, [LCSC, "LCSC Part #", "JLCPCB Part #"], Manufacturer]

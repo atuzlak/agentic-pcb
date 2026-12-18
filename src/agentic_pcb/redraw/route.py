@@ -112,11 +112,17 @@ def sanitize(g: Group, warnings: list, where: str = "") -> int:
             g.pwrs.append(Pwr(net, x, y))
             fed.add((net, conn.find((x, y))))
             warnings.append(f"{where}: supply symbol of {net.name} placed directly on {ps[0]}")
+    alive = {conn.find(at) for at, ps in pins.items() if not isinstance(ps[0], Pwr)}
+    kinds = defaultdict(set)
+    for p in g.pwrs:
+        kinds[conn.find((p.x, p.y))].add(p.flag)
+    alive |= {c for c, k in kinds.items() if len(k) == 2}            # a flag on a supply symbol
+    g.pwrs = [p for p in g.pwrs if conn.find((p.x, p.y)) in alive]   # symbols whose wire was taken out
     return out
 
 
 class Router:
-    def __init__(self, g: Group, terminals: list, max_cost: int = 60):
+    def __init__(self, g: Group, terminals: list, max_cost: int = 60, clear: float = 0.0):
         self.g = g
         self.conn = Conn(g, terminals)
         nets = self.conn.comp_nets()                 # the net of a wire is what it is connected to
@@ -130,25 +136,26 @@ class Router:
             if isinstance(r, WRect):
                 continue
             owner = pend_rect.get(id(r))
-            x0, x1 = int(-(-(r[0] - 0.55) // 1)), int((r[2] + 0.55) // 1)
-            y0, y1 = int(-(-(r[1] - 0.55) // 1)), int((r[3] + 0.55) // 1)
+            m = 0.55 + clear if owner is None else 0.25      # a label keeps its own row, not the next pin's
+            x0, x1 = int(-(-(r[0] - m) // 1)), int((r[2] + m) // 1)
+            y0, y1 = int(-(-(r[1] - m) // 1)), int((r[3] + m) // 1)
             for x in range(x0, x1 + 1):
                 for y in range(y0, y1 + 1):
                     if owner is None:
                         self.hard.add((x, y))
                     else:
                         self.soft[(x, y)].add(id(owner))
-        for x, y, _ in terminals:
-            self.hard.add((x, y))
-        for l in g.labels:
-            self.hard.add((l.x, l.y))
+        self.fixed = {(x, y) for x, y, _ in terminals} | {(l.x, l.y) for l in g.labels}
+        self.reach = int(clear) + 2 if clear else 0        # cells a pin may cross to leave its own symbol
         self.h: dict = {}
         self.v: dict = {}
         self.ends: set = set()
         for w in g.wires:
             self.mark(w)
         b = g.bbox()
-        self.box = (int(b[0]) - 4, int(b[1]) - 4, int(b[2]) + 4, int(b[3]) + 4)
+        xs = [b[0], b[2]] + [t[0] for t in terminals] + [p.x for p in g.pends]
+        ys = [b[1], b[3]] + [t[1] for t in terminals] + [p.y for p in g.pends]
+        self.box = (int(min(xs)) - 4, int(min(ys)) - 4, int(max(xs)) + 4, int(max(ys)) + 4)
 
     def mark(self, w: Wire) -> None:
         d = self.h if w.y1 == w.y2 else self.v
@@ -183,8 +190,11 @@ class Router:
         for q in pends:
             if q is not p and conn.find((q.x, q.y)) != me:
                 goal_pend[(q.x, q.y)] = q
-        allowed = {id(p)}
+        allowed = {id(p)} | {id(q) for q in goal_pend.values()}
         net = p.net
+        way_out = set()
+        for q in [p] + list(goal_pend.values()):
+            way_out.update((q.x + k * q.d[0], q.y + k * q.d[1]) for k in range(1, self.reach + 1))
 
         def wire_goal(c, d):
             for layer, ok in ((self.v, d[0] != 0), (self.h, d[1] != 0)):
@@ -224,7 +234,7 @@ class Router:
                 is_goal = (q is not None and nd == (-q.d[0], -q.d[1])) or wire_goal(nc, nd)
                 cross = 0
                 if not is_goal:
-                    if nc in self.hard:
+                    if nc in self.fixed or (nc in self.hard and nc not in way_out):
                         continue
                     owners = self.soft.get(nc)
                     if owners and not owners <= allowed:
@@ -287,8 +297,10 @@ def finish_nets(g: Group, terminals: list, needs_port, kind_of, warnings: list, 
         if net.rail is None:                       # supplies are joined by their power symbols
             comps[net].add(conn.find((x, y)))
     pend_of = defaultdict(list)
+    live = {c for cs in comps.values() for c in cs}
     for p in g.pends:
-        comps[p.net].add(conn.find((p.x, p.y)))
+        if conn.find((p.x, p.y)) not in live:      # a piece of wire without a pin: nothing to name
+            continue
         if not getattr(p, "used", False):
             pend_of[(p.net, conn.find((p.x, p.y)))].append(p)
     labelled = {(l.net, conn.find((l.x, l.y))) for l in g.labels}
@@ -331,6 +343,9 @@ def finish_nets(g: Group, terminals: list, needs_port, kind_of, warnings: list, 
                 warnings.append(f"label for {net.name} sits directly on a pin at {pt}")
             stats["labels"] += 1
     g.pends = []
+    conn = Conn(g, terminals)
+    live = {conn.find((x, y)) for x, y, _ in terminals}
+    g.labels = [l for l in g.labels if conn.find((l.x, l.y)) in live]
     return stats
 
 
@@ -339,6 +354,7 @@ def normalize(g: Group, terminals: list) -> tuple[list, list, int]:
     four-way junctions. Wires of one net are merged; crossings of different nets stay crossings."""
     conn = Conn(g, terminals)
     term = {(t[0], t[1]) for t in terminals}
+    keep = term | {(l.x, l.y) for l in g.labels}
     edges = defaultdict(set)
     for w in g.wires:
         pts = w.points()
@@ -351,6 +367,17 @@ def normalize(g: Group, terminals: list) -> tuple[list, list, int]:
         for a, b in edges[root]:
             adj[a].append(b)
             adj[b].append(a)
+        loose = [pt for pt, nb in adj.items() if len(nb) == 1 and pt not in keep]
+        while loose:                                 # wire ends that lead nowhere are taken back
+            pt = loose.pop()
+            if len(adj.get(pt, ())) != 1 or pt in keep:
+                continue
+            other = adj.pop(pt)[0]
+            adj[other].remove(pt)
+            if len(adj[other]) == 1 and other not in keep:
+                loose.append(other)
+            elif not adj[other]:
+                del adj[other]
         nodes = set()
         for pt, nb in adj.items():
             straight = len(nb) == 2 and (nb[0][0] + nb[1][0] == 2 * pt[0]) and (nb[0][1] + nb[1][1] == 2 * pt[1])

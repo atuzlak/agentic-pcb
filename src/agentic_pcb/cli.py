@@ -193,6 +193,23 @@ def cmd_readability(a):
     return 0
 
 
+def cmd_redraw(a):
+    from .redraw import engine, proof
+    opts = {"route": not a.no_route, "drop_comments": tuple(a.drop_comment or ()),
+            "text_replace": dict(r.split("=", 1) for r in a.replace or [])}
+    src, out = Path(a.schematic), Path(a.out_dir)
+    res = engine.redraw(src, out, opts)
+    d = proof.prove(src.resolve(), res, render=not a.no_render)
+    print(f"netlist: {d['netlist']}")
+    print(f"ERC errors {sum(d['erc']['source']['error'].values())} -> {sum(d['erc']['redrawn']['error'].values())}"
+          f", new: {d['erc']['new_errors'] or 'none'}")
+    for k, (x, y) in d["score"].items():
+        print(f"readability {k}: {x:.1f} -> {y:.1f}")
+    print(f"report: {out / '.redraw' / 'redraw_report.md'}")
+    print("PASS" if d["ok"] else "FAIL: the redrawn schematic is not accepted")
+    return 0 if d["ok"] else 1
+
+
 def cmd_doctor(a):
     """Setup check without a project: the things that cost human inputs in the first run."""
     ok = True
@@ -339,6 +356,13 @@ def main(argv=None):
     p.add_argument("--out", default="build/readability")
     p.add_argument("--no-render", action="store_true")
     p.add_argument("--tiles", type=int, default=2)
+    p = add("redraw", cmd_redraw, "redraw a KiCad schematic with wires, framed blocks and sheet pins; proves it is the same circuit")
+    p.add_argument("schematic", help="root .kicad_sch of the source project (not modified)")
+    p.add_argument("out_dir", help="folder for the redrawn project (not the source folder)")
+    p.add_argument("--no-render", action="store_true")
+    p.add_argument("--no-route", action="store_true", help="labels instead of routed wires for open connections")
+    p.add_argument("--drop-comment", action="append", metavar="REGEX", help="remove matching title-block comments")
+    p.add_argument("--replace", action="append", metavar="OLD=NEW", help="replace text in notes and title blocks")
     add("doctor", cmd_doctor, "check the local setup (tools, disk, write access)")
     p = add("init", cmd_init, "create a project from a profile")
     p.add_argument("dir", nargs="?", default=".")

@@ -180,6 +180,9 @@ def load(root_sch: Path, work: Path, netlist: knl.Netlist | None = None) -> Desi
             blocks.append(loose)
         sm.blocks = [b for b in blocks if b.parts]
 
+    for sm in design.sheets:
+        _rehome(sm)
+
     # rails: nets drawn with power symbols in the source, and global nets named after a voltage
     for value, (lib_id, node, lib) in power_values.items():
         ys = [y for pts in lib.body.values() for _, y in pts] if lib else []
@@ -228,6 +231,33 @@ def load(root_sch: Path, work: Path, netlist: knl.Netlist | None = None) -> Desi
         else:
             design.warnings.append(f"{sm.file}: a PWR_FLAG is on no known net and was dropped")
     return design
+
+
+def _rehome(sm: SheetModel) -> None:
+    """A part drawn in one frame whose every neighbour is in another frame moves there (units of
+    a multi-unit part are often drawn together although they work in different stages)."""
+    if len(sm.blocks) < 2:
+        return
+    for _ in range(3):
+        moved = False
+        for part in sm.parts():
+            votes: dict = {}
+            for p in part.pins:
+                if p.net is None or len(p.net.pins) > 12:          # supplies and ground do not vote
+                    continue
+                for q in p.net.pins:
+                    if q.part is not part and q.part.sheet is sm and q.part.ref != part.ref:
+                        votes[id(q.part.block)] = votes.get(id(q.part.block), 0) + 1
+            if not votes or id(part.block) in votes:
+                continue
+            best = max(sm.blocks, key=lambda b: votes.get(id(b), 0))
+            part.block.parts.remove(part)
+            best.parts.append(part)
+            part.block = best
+            moved = True
+        if not moved:
+            break
+    sm.blocks = [b for b in sm.blocks if b.parts]
 
 
 def _plain_title(sm: SheetModel) -> str:
