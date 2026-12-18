@@ -82,3 +82,8 @@ Dated entries, newest last. Authors: Aleksandar Tuzlak, with Claude Code (Opus 5
 - Gate as first proposed is not calibrated: only 2.5 % of human designs pass all its conditions, 19.4 % reach score 80; the zero-overlap (18.8 %), zero-crossing (28.9 %) and power-orientation (31.4 %) limits fail most human designs. Recalibrate before using it as a hard gate; candidates: score at or above the human median for the design's size class, plus human-level connections and hierarchy.
 - 2026 repositories (n = 146): median 70.8, similar to the baseline; a different profile (more on-grid and fully annotated, less decoupling placement), which proves nothing about AI use.
 - Caveat: the metrics and weights were written after seeing bass-interface's problems and are not yet validated against human ratings; this places designs on our scale, it does not validate the scale. Next: a small human-rating calibration.
+
+## 2026-12-18 — First blind rating: the score needs rebuilding around wiring
+- The author rated 30 blind schematics (`bench/human_baseline/rating/`). Score v0.1 agrees only weakly (Spearman 0.34); the share of label-only pins agrees strongly (−0.86), wired ratio +0.66; grid, orientation and annotation style carry no signal. Details: `bench/human_baseline/rating/analysis_rater_A.md`.
+- bass-interface remains at the bottom on the axis that matters to the rater (wired ratio 0.0; lowest among large human designs 0.40).
+- Next: score v0.2 (wiring-centred, size-aware, style metrics out or minor), validated on a fresh blind set and more raters before any gate uses it.
