@@ -64,6 +64,7 @@ agentic-pcb review architecture      # dry run: prints the reviewer command; --e
 agentic-pcb done architecture
 agentic-pcb status; agentic-pcb budget; agentic-pcb summary
 agentic-pcb readability path/to/any.kicad_sch    # works on any KiCad 10 schematic, no project needed
+agentic-pcb redraw src/root.kicad_sch out_dir     # redraw with wires, framed blocks and sheet pins; proves the same circuit
 ```
 
 ## Use with your agent

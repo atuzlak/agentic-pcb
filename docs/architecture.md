@@ -176,7 +176,8 @@ ways:
 - in the gate of a schematic phase: variant `redraw` adds `netlist_equivalence` (reference
   `reference/netlist.xml`), `erc_baseline` (reference `reference/erc.json`) and
   `schematic_readability`. The agent may then edit the drawing freely; the gate holds it to the
-  agreed circuit. Both reference files are written by the command (`.redraw/source/`).
+  agreed circuit. Both reference files are written by the command (`.redraw/source/<name>.netlist.xml` and `erc.json`;
+  copy them to `reference/`).
 
 | Module | Does |
 |---|---|
