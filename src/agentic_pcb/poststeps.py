@@ -50,7 +50,8 @@ def redraw(engine, phase: str, attempt: int, spec: dict) -> dict:
        then check the schematic that is in the project, whoever drew it
     3. if the engine accepts its drawing and (``adopt: if_better``) no readability score got lower, the agent's
        sheets move to ``<build>/redraw/<phase>-<attempt>/original/`` and the redrawn sheets take their place.
-       Only ``.kicad_sch`` files are replaced; the project file and the libraries stay as they are.
+       The project file is replaced by the engine's copy if that differs (the engine moves the net-class
+       patterns of nets it renamed); libraries and everything else stay as they are.
 
     Options: ``adopt`` (if_better, the default | always | never), ``route`` (true), ``render`` (false),
     ``timeout_s`` (1800), ``reference_dir`` (reference), ``args`` (more arguments for the command).
@@ -124,6 +125,14 @@ def redraw(engine, phase: str, attempt: int, spec: dict) -> dict:
             dest = src.parent / f.relative_to(out)
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(f, dest)
+        # the engine renames some nets (a local label becomes a sheet pin) and moves their net-class
+        # patterns in its copy of the project file: without that copy the nets would lose their classes
+        pro_new, pro_old = out / (src.stem + ".kicad_pro"), src.with_suffix(".kicad_pro")
+        if pro_new.is_file() and pro_old.is_file() and pro_new.read_bytes() != pro_old.read_bytes():
+            keep.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(pro_old, keep / pro_old.name)
+            shutil.copyfile(pro_new, pro_old)
+            info["project_file"] = "replaced by the engine's copy (net classes follow the renamed nets)"
         info.update(adopted=True, sheets=len(new), original=str(keep))
     if not info["adopted"]:
         info["note"] = (f"The automatic redraw of the schematic was not adopted: {info['reason']}. The schematic is as "

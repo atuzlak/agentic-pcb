@@ -7,6 +7,7 @@ made up for the test (synthetic) and lets the netlist and ERC gates judge the re
 import json
 import subprocess
 
+import pytest
 import yaml
 
 import schgen
@@ -103,7 +104,7 @@ def test_redraw_step_adopts_an_accepted_drawing(tmp_path, monkeypatch):
     assert len(calls) == 1 and "--no-render" in calls[0] and calls[0][-3].endswith("hw/soup.kicad_sch")
     assert '"redrawn"' in (root / "hw" / "soup.kicad_sch").read_text()              # the redrawn sheet is in place
     assert (root / "build/redraw/schematic-1/original/soup.kicad_sch").read_text() == src.read_text()
-    assert not (root / "hw" / "soup.kicad_pro").exists()                             # only sheets are replaced
+    assert not (root / "hw" / "soup.kicad_pro").exists()                             # no project file is invented
     assert (root / "reference/netlist.xml").is_file() and (root / "reference/erc.json").is_file()
     ev = [x for x in e.rec.events() if x["type"] == "post_step"]
     assert len(ev) == 1 and ev[0]["step"] == "redraw" and ev[0]["adopted"] is True and ev[0]["sheets"] == 1
@@ -136,8 +137,12 @@ def test_redraw_step_rules(tmp_path, monkeypatch):
     r = poststeps.run(e, "schematic", 1, {"step": "redraw"})
     assert r["ok"] and not r["adopted"] and "scores lower" in r["reason"] and sch.read_text() == MINIMAL
     assert poststeps.run(e, "schematic", 2, {"step": "redraw", "adopt": "never"})["reason"] == "adopt: never"
-    assert poststeps.run(e, "schematic", 3, {"step": "redraw", "adopt": "always"})["adopted"] is True
-    assert '"redrawn"' in sch.read_text()
+    pro = sch.with_suffix(".kicad_pro")
+    pro.write_text('{"net_settings": {}}\n')                                         # the session's project file
+    r = poststeps.run(e, "schematic", 3, {"step": "redraw", "adopt": "always"})
+    assert r["adopted"] is True and '"redrawn"' in sch.read_text()
+    assert pro.read_text() == "{}\n" and "project_file" in r                         # the engine's copy, with its net classes
+    assert (cfg.parent / "build/redraw/schematic-3/original/soup.kicad_pro").read_text() == '{"net_settings": {}}\n'
     sch.write_text(MINIMAL)
     stand_in(monkeypatch, report=False)                                              # the command fails early
     r = poststeps.run(e, "schematic", 4, {"step": "redraw"})
@@ -164,3 +169,31 @@ def test_redraw_step_with_the_engine_and_the_gates(kicad, tmp_path):
     assert "PASS  netlist equivalent to the reference" in checks
     assert "PASS  ERC: no errors beyond the reference" in checks
     assert (root / "build/redraw/schematic-1/original/soup.kicad_sch").read_text() == src.read_text()
+
+
+@pytest.mark.reference
+def test_redraw_step_on_the_reference_design(reference, kicad, tmp_path):
+    """Ten sheets: the step replaces the root and every sub-sheet, and the gates find the same circuit in
+    the project afterwards. Needs a bass-interface checkout (AGENTIC_PCB_REFERENCE); it is only read."""
+    import shutil
+    phases = (PHASES % GATES).replace("hw/soup.kicad_sch", "hardware/bass-interface.kicad_sch")
+    v = {"name": "poststep-reference", "require_toolchain_gate": False, "git_snapshots": False, "max_attempts": 1}
+    cfg = make_project(tmp_path, phases, yaml.safe_dump(v),
+                       extra="paths:\n  schematic: hardware/bass-interface.kicad_sch\n")
+    root = cfg.parent
+    shutil.copytree(reference / "hardware", root / "hardware",
+                    ignore=shutil.ignore_patterns("*.3dshapes", "*-backups", "*.kicad_pcb", "*.kicad_prl", "*.zip"))
+    before = {f.name: f.read_bytes() for f in (root / "hardware").glob("*.kicad_sch")}
+    assert len(before) == 10
+    e = Engine(Project.load(config=cfg))
+    info = poststeps.run(e, "schematic", 1, {"step": "redraw"})
+    assert info["ok"] and info["accepted"] and info["adopted"], info
+    after = {f.name: f.read_bytes() for f in (root / "hardware").glob("*.kicad_sch")}
+    assert set(after) == set(before) and all(after[n] != before[n] for n in before)     # every sheet redrawn
+    kept = root / "build/redraw/schematic-1/original"
+    assert {f.name: f.read_bytes() for f in kept.glob("*.kicad_sch")} == before          # the session's drawing is kept
+    assert (kept / "bass-interface.kicad_pro").is_file() and "project_file" in info      # net classes of renamed nets
+    ok, results = e.run_checks("schematic")
+    assert ok, [f"{r.name}: {r.detail}" for r in results if not r.ok]
+    names = [r.name for r in results]
+    assert "netlist equivalent to the reference" in names and "ERC: no errors beyond the reference" in names

@@ -49,5 +49,7 @@ run the ngspice decks against `spec/sim_limits.json` in the schematic phase.
 
 1. Which devices, how many, and whether the levels are spaced sensibly.
 2. Every limit and every cost figure (first proposals).
-3. Whether level 5 should use the `mixed-signal-audio` profile (enclosure phase included) or `general`.
+3. Which profile each level uses: all work with `general`; levels 3 and 4 have a microcontroller and could
+   use `--profile mcu-board` (draft: adds a pin map and requires firmware); level 5 could use
+   `mixed-signal-audio` (enclosure phase included).
 4. Whether built boards are part of the benchmark (then `acceptance.md` becomes the measurement plan).
