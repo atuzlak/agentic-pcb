@@ -7,14 +7,16 @@ require_toolchain_gate: true
 git_snapshots: true
 budget_usd_per_run: 40
 budget_usd_per_month: 100
+# Agent "claude-sdk": Claude through the Claude Agent SDK (pip install 'agentic-pcb[claude]'); "claude" is the
+# Claude Code CLI in print mode, the same sessions billed differently on some plans (docs/agent_adapters.md).
 roles:
-  default:   {agent: claude, model: sonnet, effort: medium}
-  architect: {agent: claude, model: opus, effort: high}
-  schematic: {agent: claude, model: opus, effort: high}
-  layout:    {agent: claude, model: opus, effort: high}
-  docs:      {agent: claude, model: haiku, effort: low}
-  release:   {agent: claude, model: sonnet, effort: medium}
-  reviewer:  {agent: claude, model: opus, effort: high, max_turns: 60}
+  default:   {agent: claude-sdk, model: sonnet, effort: medium}
+  architect: {agent: claude-sdk, model: opus, effort: high}
+  schematic: {agent: claude-sdk, model: opus, effort: high}
+  layout:    {agent: claude-sdk, model: opus, effort: high}
+  docs:      {agent: claude-sdk, model: haiku, effort: low}
+  release:   {agent: claude-sdk, model: sonnet, effort: medium}
+  reviewer:  {agent: claude-sdk, model: opus, effort: high, max_turns: 60}
 reviewer:
   strictness: strict
   visual_schematic_review: true

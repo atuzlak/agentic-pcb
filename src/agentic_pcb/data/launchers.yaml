@@ -2,37 +2,72 @@
 # vendors' docs and in Harbor's agent adapters on 2026-12-17; lines marked "unverified" could not be
 # confirmed from official documentation. Pin the agent versions of a benchmark (docs/model_benchmark.md).
 #
+# Checked again on 2026-12-18 (docs/agent_adapters.md has the table):
+#   claude    against `claude --help` of the installed 2.1.352 (no session was started)
+#   codex     against the option definitions in the source (openai/codex main c52c62b); not installed here
+#   gemini    against docs/cli/cli-reference.md and headless.md (google-gemini/gemini-cli main d2cc59a); not installed
+#   opencode  against the `run` definition in the source (anomalyco/opencode main acd3edb, 2.6.4); not installed
+#   all others: as looked up on 2026-12-17, not checked again, not installed here
+#
 # command:  read-only template used for the reviewer (the core writes reviews/<phase>.md itself)
 # work:     template for the other roles (writes files; run it only inside a sandbox or container)
 # env / work_env: environment variables (same placeholders)
 # result:   where the final message is: stdout_json:<key> | file:{output} | stdout
+# usage:    parser for the final message, token usage and reported cost of a session started by
+#           `agentic-pcb run` (adapters/cli_agent.py): claude_json | codex_jsonl | gemini_json | opencode_jsonl.
+#           Without it the run driver cannot enforce the budget for that agent and says so.
 # provider: who is billed (for budget_usd_per_provider_month); default: from the model id
-# Placeholders: {prompt} {prompt_file} {model} {root} {output} {max_turns} {base_url} {provider}.
+# Placeholders: {prompt} {prompt_file} {model} {root} {output} {max_turns} {base_url} {provider} {effort}
+#               {budget_usd} (what the run may still spend; set by the run driver), {python} (this interpreter).
 # A list inside a template is an optional group, dropped when one of its placeholders is empty or "inherit".
 
 # ---------------------------------------------------------------- agent products (native model)
 
-claude:
+claude:        # Claude Code CLI in print mode. Billing differs from the Agent SDK on some plans: use claude-sdk
+               # for runs on API credits. --max-turns is a hidden option in 2.1.352 (in the binary and used by
+               # the SDK, not in --help); --max-budget-usd is listed in --help.
   provider: anthropic
-  command: [claude, -p, "{prompt}", [--model, "{model}"], --output-format, json,
+  command: [claude, -p, "{prompt}", [--model, "{model}"], [--effort, "{effort}"], --output-format, json,
             --permission-mode, dontAsk, --allowedTools, "Read", "Grep", "Glob", "Bash(agentic-pcb check *)",
-            [--max-turns, "{max_turns}"], --no-session-persistence]
-  work: [claude, -p, "{prompt}", [--model, "{model}"], --output-format, json, --permission-mode, acceptEdits,
-         --allowedTools, "Read", "Grep", "Glob", "Edit", "Write", "Bash", "mcp__agentic-pcb", [--max-turns, "{max_turns}"]]
+            [--max-turns, "{max_turns}"], [--max-budget-usd, "{budget_usd}"], --no-session-persistence]
+  work: [claude, -p, "{prompt}", [--model, "{model}"], [--effort, "{effort}"], --output-format, json,
+         --permission-mode, acceptEdits,
+         --allowedTools, "Read", "Grep", "Glob", "Edit", "Write", "Bash", "mcp__agentic-pcb",
+         [--max-turns, "{max_turns}"], [--max-budget-usd, "{budget_usd}"]]
   result: stdout_json:result
+  usage: claude_json
 
-codex:
+claude-sdk:    # Claude through the Claude Agent SDK (MIT; pip install 'agentic-pcb[claude]'), the default for runs
+               # on API credits: adapters/claude_sdk_runner.py starts one SDK query and prints the same JSON as
+               # `claude -p --output-format json`. It refuses to start without ANTHROPIC_API_KEY.
+               # Option names checked against claude-agent-sdk 0.2.199 (installed, no session started).
+  provider: anthropic
+  command: ["{python}", -m, agentic_pcb.adapters.claude_sdk_runner, --prompt-file, "{prompt_file}", --cwd, "{root}",
+            [--model, "{model}"], [--effort, "{effort}"], --permission-mode, dontAsk,
+            --allowed-tools, "Read,Grep,Glob,Bash(agentic-pcb check *)",
+            [--max-turns, "{max_turns}"], [--max-budget-usd, "{budget_usd}"]]
+  work: ["{python}", -m, agentic_pcb.adapters.claude_sdk_runner, --prompt-file, "{prompt_file}", --cwd, "{root}",
+         [--model, "{model}"], [--effort, "{effort}"], --permission-mode, acceptEdits,
+         --allowed-tools, "Read,Grep,Glob,Edit,Write,Bash,mcp__agentic-pcb",
+         [--max-turns, "{max_turns}"], [--max-budget-usd, "{budget_usd}"]]
+  result: stdout_json:result
+  usage: claude_json
+
+codex:         # --json prints JSONL events (turn.completed carries the token usage); -o writes the last message
   provider: openai
   command: [codex, exec, [-m, "{model}"], -C, "{root}", --sandbox, read-only, --skip-git-repo-check,
-            --ephemeral, -o, "{output}", "{prompt}"]
-  work: [codex, exec, [-m, "{model}"], -C, "{root}", --sandbox, workspace-write, --json, -o, "{output}", "{prompt}"]
+            --ephemeral, --json, -o, "{output}", "{prompt}"]
+  work: [codex, exec, [-m, "{model}"], -C, "{root}", --sandbox, workspace-write, --skip-git-repo-check, --json,
+         -o, "{output}", "{prompt}"]
   result: "file:{output}"
+  usage: codex_jsonl
 
-gemini:
+gemini:        # approval modes: default | auto_edit | yolo | plan; --skip-trust accepts the folder for this session
   provider: google
   command: [gemini, -p, "{prompt}", [-m, "{model}"], --output-format, json, --approval-mode, plan]
-  work: [gemini, -p, "{prompt}", [-m, "{model}"], --output-format, json, --approval-mode, yolo]
+  work: [gemini, -p, "{prompt}", [-m, "{model}"], --output-format, json, --approval-mode, yolo, --skip-trust]
   result: stdout_json:response
+  usage: gemini_json
 
 antigravity:   # Google's successor CLI for some account types; -p reportedly hangs without a TTY (unverified)
   provider: google
@@ -61,10 +96,12 @@ copilot:       # GitHub Copilot CLI (flags from its docs; review template unveri
 # Models are "provider/model" ids. For a local vLLM server set base_url in the role, e.g.
 # roles: {default: {agent: opencode, model: vllm/qwen3-coder-30b, base_url: "http://127.0.0.1:8000/v1"}}
 
-opencode:      # MIT; primary harness for the model benchmark. Base URL via opencode.json provider settings
+opencode:      # MIT; primary harness for the model benchmark. Base URL via opencode.json provider settings.
+               # --format json prints one JSON event per line (text, tool_use, step_start, step_finish with cost and tokens)
   command: [opencode, run, --agent, plan, [-m, "{model}"], --format, json, "{prompt}"]
   work: [opencode, run, [-m, "{model}"], --format, json, --auto, "{prompt}"]
   result: stdout
+  usage: opencode_jsonl
 
 goose:         # Apache-2.0; backup harness
   env: {GOOSE_PROVIDER: "{provider}", GOOSE_MODEL: "{model}", GOOSE_MODE: smart_approve}

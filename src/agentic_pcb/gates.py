@@ -145,6 +145,20 @@ class Engine:
                          findings=review_findings(self.review_path(phase).read_text()))
         return v
 
+    def record_check_failure(self, phase: str, failed: list[str]) -> int:
+        """A work session that leaves the checks failing is an attempt too (run driver): the number of
+        paid sessions per phase stays bounded by the attempt limit."""
+        a = self.state.data["phases"][phase].get("attempts", 0) + 1
+        self.state.set(phase, attempts=a, last_verdict="CHECKS FAIL")
+        self.rec.log("attempt_checks_failed", phase=phase, attempt=a, failed=failed[:60])
+        return a
+
+    def block(self, phase: str, reason: str) -> None:
+        """Attempt limit reached: the phase is blocked, phases that do not depend on it go on."""
+        attempts = self.state.data["phases"][phase].get("attempts", 0)
+        self.state.set(phase, status="blocked", blocked_reason=reason)
+        self.rec.log("phase_blocked", phase=phase, attempts=attempts, reason=reason)
+
     def refreeze(self, rel: str) -> tuple[bool, str]:
         import json
         e = self.frozen.data.get(rel)
@@ -174,8 +188,11 @@ class Engine:
 
     # ---------------------------------------------------------------- budget
     def _ledger(self):
+        """Month ledger. By default in the project's build folder; AGENTIC_PCB_LEDGER (or `ledger_dir` in the
+        project file) names one shared folder, so that the month and provider caps hold across projects."""
+        import os
         from .budget import Ledger
-        return Ledger(self.p.build)
+        return Ledger(self.p.build, os.environ.get("AGENTIC_PCB_LEDGER") or self.p.raw.get("ledger_dir"))
 
     def spend_status(self) -> dict:
         from .budget import headroom, provider_month_usd
@@ -206,16 +223,23 @@ class Engine:
             return False, f"provider {provider}: USD {used:.2f} used of a {cap:g} monthly cap"
         return True, ""
 
-    def record_usage(self, role: str, model: str, usage: dict, source: str = "") -> dict:
-        """Price one usage block, add it to the month ledger and the run log; pause the run at the cap."""
+    def record_usage(self, role: str, model: str, usage: dict, source: str = "",
+                     reported_usd: float | None = None, **extra) -> dict:
+        """Price one usage block, add it to the month ledger and the run log; pause the run at the cap.
+        Models without a row in the price table are charged what the agent reported (``reported_usd``)."""
         from .budget import cost, load_prices, normalise_usage, resolve
         prices = load_prices(self.p.variant.price_table)
         pr = resolve(prices, model)
         norm = normalise_usage(usage) if ("input_tokens" in usage or "inputTokens" in usage) else usage
-        usd = cost(pr, norm) if pr else 0.0
+        if pr is not None and not any(norm.values()) and reported_usd:
+            pr = None                  # the agent reported a cost but no token counts: take its figure
+        usd = cost(pr, norm) if pr else float(reported_usd or 0.0)
         run = self.state.data.get("run") or {}
         entry = {"t": now(), "run": run.get("id"), "role": role, "model": model, "usd": round(usd, 6),
                  "priced": pr is not None, "tokens": norm, "source": source}
+        if pr is None:
+            entry["priced_by"] = "agent report" if reported_usd is not None else "unpriced"
+        entry.update({k: v for k, v in extra.items() if v is not None})
         self._ledger().add(entry)
         self.rec.log("usage", **entry)
         st = self.spend_status()
@@ -274,13 +298,16 @@ class Engine:
         self.rec.log("attempt", phase=phase, attempt=n, commit=commit)
         return n
 
-    def snapshot(self, phase: str, n: int) -> str | None:
+    def snapshot(self, phase: str, n: int, message: str | None = None) -> str | None:
         """git commit of the whole project per attempt, so every intermediate design can be restored."""
         if not self.p.variant.raw.get("git_snapshots", True) or not (self.p.root / ".git").exists():
             return None
         g = ["git", "-C", str(self.p.root)]
+        who = subprocess.run(g + ["config", "user.email"], capture_output=True, text=True, timeout=20)
+        if who.returncode != 0 or not who.stdout.strip():      # no identity configured: commit as the tool
+            g += ["-c", "user.name=agentic-pcb", "-c", "user.email=agentic-pcb@localhost"]
         subprocess.run(g + ["add", "-A"], capture_output=True, timeout=300)
-        subprocess.run(g + ["commit", "--allow-empty", "-q", "-m", f"agentic-pcb: {phase} attempt {n}"],
+        subprocess.run(g + ["commit", "--allow-empty", "-q", "-m", message or f"agentic-pcb: {phase} attempt {n}"],
                        capture_output=True, timeout=300)
         return self.git_commit()
 

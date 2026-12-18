@@ -81,6 +81,9 @@ def pre_tool_use(project: Project, tool: str, inp: dict, agent_type: str = "") -
 def stop(project: Project, max_blocks: int = 8) -> tuple[bool, str]:
     """(allow_stop, reason). Blocks while a run is active and phases are pending (not blocked).
     A run paused by its budget may always stop: its state is saved and it can be resumed."""
+    import os
+    if os.environ.get("AGENTIC_PCB_DRIVER"):     # a session of `agentic-pcb run` works on one phase, then ends
+        return True, ""
     st = State.load(project.state_dir, project.phases)
     run = st.data.get("run")
     if not run or run.get("paused") or (project.state_dir / "gate_disabled").exists():

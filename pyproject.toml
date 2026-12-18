@@ -14,6 +14,7 @@ dependencies = ["pyyaml>=6"]
 [project.optional-dependencies]
 dev = ["pytest>=8"]
 mcp = ["mcp>=2"]
+claude = ["claude-agent-sdk>=0.2"]      # MIT; agent "claude-sdk" (Claude through the Agent SDK)
 
 [project.scripts]
 agentic-pcb = "agentic_pcb.cli:main"

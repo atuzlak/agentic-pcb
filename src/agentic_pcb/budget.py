@@ -53,6 +53,8 @@ def resolve(prices: dict[str, Price], model: str | None) -> Price | None:
     for k, v in prices.items():          # dated ids such as claude-opus-5-5-20261101
         if model.startswith(k):
             return v
+    if "/" in model:                     # harness ids such as anthropic/claude-sonnet-5-5
+        return resolve(prices, model.split("/", 1)[1])
     return None
 
 
@@ -109,10 +111,12 @@ def usage_from_transcript(path: Path, start_line: int = 0) -> tuple[list[tuple[s
 
 
 class Ledger:
-    """Month ledger in build/ledger/<YYYY-MM>.jsonl: one line per recorded usage."""
+    """Month ledger in build/ledger/<YYYY-MM>.jsonl: one line per recorded usage. With ``shared`` (a folder
+    outside the project) several projects and benchmark workspaces add to the same month, so the month and
+    provider caps hold across all of them; lines are appended, one short write each."""
 
-    def __init__(self, build: Path):
-        self.dir = build / "ledger"
+    def __init__(self, build: Path, shared: str | Path | None = None):
+        self.dir = Path(shared).expanduser() if shared else build / "ledger"
 
     def month_file(self, when: dt.date | None = None) -> Path:
         d = when or dt.date.today()

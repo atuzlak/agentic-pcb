@@ -11,6 +11,7 @@ import hashlib
 import json
 import shlex
 import subprocess
+import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,7 +21,8 @@ import yaml
 from .budget import provider_of
 from .config import PKG, Project, find_resource
 
-PLACEHOLDERS = ("prompt_file", "prompt", "model", "root", "output", "max_turns", "base_url", "provider")
+PLACEHOLDERS = ("prompt_file", "prompt", "model", "root", "output", "max_turns", "base_url", "provider", "effort",
+                "budget_usd", "python")
 
 
 def launchers(project: Project | None = None) -> dict:
@@ -72,6 +74,54 @@ def review_prompt(project: Project, phase: str) -> str:
     return "\n".join(lines) + "\n"
 
 
+FALLBACK_ROLE = ("You are an engineer working on one phase of a gated PCB design workflow. Read SPEC.md, AGENTS.md, "
+                 "DECISIONS.md and docs/00_assumptions.md first, then the outputs of the phases this one depends on.")
+
+
+def role_text(role: str) -> str:
+    """Body of agents/<role>.md without its front matter; a short generic text for roles without a template."""
+    from .config import SEARCH
+    f = next((b / "agents" / f"{role}.md" for b in SEARCH if (b / "agents" / f"{role}.md").is_file()), None)
+    if f is None:                      # (not find_resource: a role name such as "docs" is also a folder name)
+        return FALLBACK_ROLE
+    tmpl = f.read_text()
+    return (tmpl.split("---", 2)[-1] if tmpl.startswith("---") else tmpl).strip()
+
+
+def work_prompt(project: Project, phase: str, role: str, attempt: int = 1, findings: str = "",
+                fix_only: bool = False) -> str:
+    """Prompt of a work session started by the run driver: role, phase, gates, earlier findings."""
+    spec = project.phases[phase]
+    checks = list(dict.fromkeys(c.get("check") for c in project.gate_checks(phase)))
+    deps = spec.get("deps", [])
+    lines = [role_text(role), "", "## This session", "",
+             f"- Phase: **{phase}** (attempt {attempt} of at most {project.max_attempts(phase)}). "
+             f"Project root: `{project.root}`. Work only on this phase.",
+             f"- Phases already done that this one builds on: {', '.join(deps) or 'none'}."]
+    if spec.get("requirements"):
+        lines.append(f"- SPEC.md requirements that this phase must cover: {spec['requirements']}.")
+    lines += [f"- Gate checks of this phase: {', '.join(checks) or 'none'}. Run `agentic-pcb check {phase}` yourself and "
+              "keep working until it passes; the run driver runs it again after your session.",
+              "- An independent reviewer (a fresh session) reviews the phase after the checks pass. Do not write "
+              f"`reviews/`, do not run `agentic-pcb done` or `agentic-pcb review`, do not edit `.agentic-pcb/`, "
+              "`agentic-pcb.yaml`, SPEC.md or frozen limits.",
+              "- This is an unattended run: do not ask questions; decide, and record assumptions in "
+              "`docs/00_assumptions.md` and decisions in `DECISIONS.md`.",
+              "- End with a short summary of what you produced and what is still open."]
+    if fix_only:
+        lines.append("- This phase has no design role of its own: fix exactly the findings below, in whichever files "
+                     "they concern, with the smallest change that resolves them.")
+    if findings.strip():
+        lines += ["", f"## Findings to resolve (from attempt {attempt - 1})", "",
+                  "The previous attempt did not pass. Resolve every finding; never weaken a check to do so.", "",
+                  findings.strip()[:20000]]
+    for frag in project.variant.prompt_fragments:
+        p = project.profile_dir / "prompts" / f"{frag}.md"
+        if p.is_file():
+            lines += ["", p.read_text().strip()]
+    return "\n".join(lines) + "\n"
+
+
 STRICTNESS = {
     "strict": "FAIL on any blocker or major finding",
     "standard": "FAIL on any blocker, or on more than two major findings",
@@ -89,6 +139,7 @@ class Launch:
     prompt_file: Path
     env: dict | None = None
     provider: str = "other"
+    parser: str = ""               # how the driver reads the final message and the usage (adapters/cli_agent.py)
 
     def shell(self) -> str:
         cmd = [c if len(c) < 200 else f"$(cat {shlex.quote(str(self.prompt_file))})" for c in self.command]
@@ -96,7 +147,10 @@ class Launch:
         return " ".join(envs + [c if c.startswith("$(") else shlex.quote(c) for c in cmd])
 
 
-def plan(project: Project, role: str, phase: str, prompt: str) -> Launch:
+def plan(project: Project, role: str, phase: str, prompt: str, kind: str | None = None,
+         budget_usd: float | None = None, tag: str | None = None) -> Launch:
+    """Command of one headless session. ``kind`` is "review" (read-only template) or "work"; by default the
+    reviewer role reviews and every other role works. ``budget_usd`` is what the session may still spend."""
     r = project.variant.role(role)
     agents = launchers(project)
     if r["agent"] not in agents:
@@ -104,15 +158,18 @@ def plan(project: Project, role: str, phase: str, prompt: str) -> Launch:
     spec = agents[r["agent"]]
     outdir = project.build / "sessions"
     outdir.mkdir(parents=True, exist_ok=True)
-    pf = outdir / f"{role}-{phase}.prompt.md"
+    stem = tag or f"{role}-{phase}"
+    pf = outdir / f"{stem}.prompt.md"
     pf.write_text(prompt)
-    out = outdir / f"{role}-{phase}.out.md"
+    out = outdir / f"{stem}.out.md"
     model = r.get("model")
     vals = {"prompt": prompt, "model": model, "root": str(project.root), "output": str(out),
             "max_turns": r.get("max_turns"), "base_url": r.get("base_url"), "prompt_file": str(pf),
-            "provider": (model or "").split("/", 1)[0] if model and "/" in model else r.get("provider")}
+            "provider": (model or "").split("/", 1)[0] if model and "/" in model else r.get("provider"),
+            "effort": r.get("effort"), "budget_usd": f"{budget_usd:.2f}" if budget_usd else None,
+            "python": sys.executable}
     # the reviewer always gets the read-only template; other roles the "work" template if there is one
-    work = role != "reviewer"
+    work = (kind == "work") if kind else role != "reviewer"
     tmpl = spec.get("work", spec["command"]) if work else spec["command"]
     env = {}
     for k, v in {**(spec.get("env") or {}), **((spec.get("work_env") or {}) if work else {})}.items():
@@ -120,7 +177,8 @@ def plan(project: Project, role: str, phase: str, prompt: str) -> Launch:
         if val:
             env[k] = val
     provider = r.get("provider") or spec.get("provider") or provider_of(model)
-    return Launch(role, r["agent"], expand(tmpl, vals), spec.get("result", "stdout"), out, pf, env, provider)
+    return Launch(role, r["agent"], expand(tmpl, vals), spec.get("result", "stdout"), out, pf, env, provider,
+                  spec.get("usage", ""))
 
 
 def sha(text: str) -> str:

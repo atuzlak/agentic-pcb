@@ -4,8 +4,8 @@ name: low-cost
 description: haiku/sonnet for all design roles, opus only for the review; tighter caps
 budget_usd_per_run: 15
 roles:
-  default:   {agent: claude, model: haiku, effort: medium}
-  architect: {agent: claude, model: sonnet, effort: medium}
-  schematic: {agent: claude, model: sonnet, effort: high}
-  layout:    {agent: claude, model: sonnet, effort: high}
-  reviewer:  {agent: claude, model: opus, effort: high}
+  default:   {agent: claude-sdk, model: haiku, effort: medium}
+  architect: {agent: claude-sdk, model: sonnet, effort: medium}
+  schematic: {agent: claude-sdk, model: sonnet, effort: high}
+  layout:    {agent: claude-sdk, model: sonnet, effort: high}
+  reviewer:  {agent: claude-sdk, model: opus, effort: high}

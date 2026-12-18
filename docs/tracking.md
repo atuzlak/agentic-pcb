@@ -16,6 +16,9 @@ masking.
 | Gate output per phase | `build/checks/<phase>.txt` |
 | Schematic render + readability metrics per attempt | `build/attempts/<phase>-NN/` |
 | Design state per attempt | a git commit in the design repository (`agentic-pcb: <phase> attempt <n>`) |
+| Finished phase | a git commit `<phase>: done after <n> attempts (agentic-pcb run <run>)` (run driver) |
+| Prompt, raw output and stderr of every driver session | `build/sessions/<phase>-aNN-<kind>.{prompt.md,stdout.txt,stderr.txt}` |
+| Findings handed to the next attempt | `build/driver/<phase>.findings.md` (removed when the phase is done) |
 | Toolchain versions | `build/toolchain.{json,md}` |
 | All runs in one table | `agentic-pcb export --db build/runs.sqlite` (tables `runs`, `events`) |
 
@@ -47,6 +50,13 @@ Every event has `t` (UTC ISO time), `type` and `run`.
 | `budget_pause`, `resume` | reason | budget |
 | `guard_block`, `frozen_violation`, `refreeze` | tool, reason / files / tightened and loosened bounds | hooks, `done`, `refreeze` |
 | `model_session` | agent, return code, duration, stderr tail | `review --execute` |
+| `driver_start`, `driver_stop` | target phases, parallel limit, agent per role / status (complete, target-reached, paused, blocked, error, stopped), reason, state of every phase, sessions, wall time | `run --execute` |
+| `session_start` | phase, kind (work, review), role, attempt, agent, model, effort, provider, budget left, prompt hash | `run --execute` |
+| `model_session` (driver) | as above plus phase, kind, attempt, ok, produced, cost the agent reported, turns, log file, `synthetic` for the replay agent | `run --execute` |
+| `attempt_checks_failed` | phase, attempt, failed checks (a work session that leaves the gate failing counts as an attempt) | `run --execute` |
+| `phase_commit` | phase, kind (attempt, done), commit, message | `run --execute` |
+| `post_step` | phase, attempt, step, ok, adopted, reason | `run --execute` |
+| `usage_unknown`, `driver_error` | agent without a usage parser / why the driver stopped | `run --execute` |
 
 Human prompts are classified by simple rules (`guard.classify_prompt`): "continue"-type nudges, setup
 problems (sandbox, install, permission, login, network), design input (anything else that changes the

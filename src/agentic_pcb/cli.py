@@ -116,6 +116,12 @@ def cmd_review(a):
     return 0
 
 
+def cmd_run(a):
+    """Run driver: the whole loop unattended (driver.py). Dry run unless --execute."""
+    from . import driver
+    return driver.main_cli(_engine(a), a)
+
+
 def cmd_verdict(a):
     e = _engine(a)
     v = e.record_verdict(a.phase)
@@ -249,7 +255,9 @@ def cmd_doctor(a):
 
 
 def cmd_init(a):
-    from .config import Project, find_resource
+    import subprocess
+    import yaml
+    from .config import Project, find_resource, load_yaml
     from . import rules
     root = Path(a.dir).resolve()
     root.mkdir(parents=True, exist_ok=True)
@@ -258,19 +266,55 @@ def cmd_init(a):
         print(f"{cfg} exists (use --force)")
         return 1
     prof = find_resource("profiles", a.profile)
-    cfg.write_text(f"# agentic-pcb project file\nprofile: {a.profile}\nvariant: {a.variant_name}\n"
-                   "python: .venv/bin/python\nbuild: build\npaths:\n  kicad_project: hardware/board.kicad_pro\n"
-                   "  schematic: hardware/board.kicad_sch\n  pcb: hardware/board.kicad_pcb\n  sim: sim\n")
-    spec = prof / "spec_template.md"
+    profile = load_yaml(prof / "profile.yaml") if (prof / "profile.yaml").is_file() else {}
+    paths = {"kicad_project": "hardware/board.kicad_pro", "schematic": "hardware/board.kicad_sch",
+             "pcb": "hardware/board.kicad_pcb", "sim": "sim", **(profile.get("paths") or {})}
+    text = (f"# agentic-pcb project file\nprofile: {a.profile}\nvariant: {a.variant_name}\n"
+            "python: .venv/bin/python\nbuild: build\npaths:\n" + "".join(f"  {k}: {v}\n" for k, v in paths.items()))
+    made = ["agentic-pcb.yaml"]
+    spec_dir = Path(a.spec_dir).resolve() if a.spec_dir else None
+    extra = {}
+    if spec_dir:                       # a prepared device spec (bench/specs/<name>): SPEC.md, project.yaml, the rest
+        if not (spec_dir / "SPEC.md").is_file():
+            print(f"{spec_dir} has no SPEC.md")
+            return 1
+        extra = load_yaml(spec_dir / "project.yaml") if (spec_dir / "project.yaml").is_file() else {}
+        for f in sorted(x for x in spec_dir.iterdir() if x.is_file() and x.name != "project.yaml"):
+            dst = root / f.name if f.name == "SPEC.md" else root / "spec" / f.name
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(f, dst)
+            made.append(str(dst.relative_to(root)))
+    design = extra.pop("design", None) or (load_yaml(prof / "design_defaults.yaml")
+                                           if (prof / "design_defaults.yaml").is_file() else None)
+    if design:
+        text += ("\n# Limits of this device that the gate checks enforce (profile checks read them with `from: design.<key>`).\n"
+                 "# Keep them in step with SPEC.md; the file is frozen when the run starts.\n"
+                 + yaml.safe_dump({"design": design}, sort_keys=False, allow_unicode=True))
+    if extra:
+        text += "\n" + yaml.safe_dump(extra, sort_keys=False, allow_unicode=True)
+    cfg.write_text(text)
+    spec = prof / str(profile.get("spec_template") or "spec_template.md")
     if spec.is_file() and not (root / "SPEC.md").exists():
         shutil.copy(spec, root / "SPEC.md")
+        made.append("SPEC.md")
     gi = root / ".gitignore"
     if not gi.exists():
-        gi.write_text("build/\n.venv/\n*.kicad_prl\n*-backups/\nfp-info-cache\n__pycache__/\n")
+        gi.write_text("build/\n.agentic-pcb/\n.venv/\n*.kicad_prl\n*-backups/\nfp-info-cache\n__pycache__/\n")
+        made.append(".gitignore")
     (root / ".mcp.json").write_text(json.dumps({"mcpServers": {"agentic-pcb": {"command": "agentic-pcb",
                                                                                "args": ["mcp"]}}}, indent=2) + "\n")
     rules.write(Project.load(config=cfg))
-    print(f"initialised {root}: agentic-pcb.yaml, SPEC.md, AGENTS.md, CLAUDE.md, .mcp.json, .gitignore")
+    made += ["AGENTS.md", "CLAUDE.md", ".mcp.json"]
+    if a.git and not (root / ".git").exists():      # the run driver commits every attempt and every finished phase
+        g = ["git", "-C", str(root)]
+        subprocess.run(g + ["init", "-q"], capture_output=True, timeout=60)
+        who = subprocess.run(g + ["config", "user.email"], capture_output=True, text=True, timeout=20)
+        ident = [] if who.stdout.strip() else ["-c", "user.name=agentic-pcb", "-c", "user.email=agentic-pcb@localhost"]
+        subprocess.run(g + ["add", "-A"], capture_output=True, timeout=60)
+        subprocess.run(g + ident + ["commit", "-q", "-m", f"agentic-pcb init (profile {a.profile})"],
+                       capture_output=True, timeout=60)
+        made.append("git repository with a first commit")
+    print(f"initialised {root}: {', '.join(dict.fromkeys(made))}")
     return 0
 
 
@@ -306,7 +350,9 @@ def cmd_hook(a):
         tracking.tool_end(e, data)
         return 0
     if a.event in ("stop", "subagent-stop"):
-        tracking.ingest_transcript_incremental(e, data)
+        import os
+        if not os.environ.get("AGENTIC_PCB_DRIVER"):     # sessions of `agentic-pcb run`: the driver records their
+            tracking.ingest_transcript_incremental(e, data)   # usage from the session result, not twice
         if a.event == "stop":
             allow, why = guard.stop(e.p)
             if not allow:
@@ -346,6 +392,18 @@ def main(argv=None):
     p.add_argument("phase")
     p.add_argument("--role", default="reviewer")
     p.add_argument("--execute", action="store_true", help="really start the agent (costs API usage)")
+    p = add("run", cmd_run, "drive the whole loop unattended: work, check, independent review, retry, done, commit "
+                            "(dry run by default)")
+    p.add_argument("--execute", action="store_true", help="really start the agent sessions (agents that call a "
+                                                          "model spend API credits)")
+    p.add_argument("--until", metavar="PHASE", help="run this phase and what it depends on, then stop")
+    p.add_argument("--only", metavar="A,B", help="only these phases")
+    p.add_argument("--max-parallel", type=int, help="phases worked on at the same time (default: 2, or "
+                                                    "driver.max_parallel of the variant)")
+    p.add_argument("--max-sessions", type=int, help="stop after this many agent sessions")
+    p.add_argument("--max-hours", type=float, help="start no new session after this many hours")
+    p.add_argument("--offline", action="store_true", help="if the run is started here: skip the latest-version "
+                                                          "lookups of the toolchain gate")
     p = add("verdict", cmd_verdict, "read and record the verdict of reviews/<phase>.md")
     p.add_argument("phase")
     p = add("refreeze", cmd_refreeze, "accept a change to a frozen file (tightening only, or a person confirms)")
@@ -398,6 +456,10 @@ def main(argv=None):
     p.add_argument("--profile", default="general")
     p.add_argument("--variant-name", default="default")
     p.add_argument("--force", action="store_true")
+    p.add_argument("--spec-dir", metavar="DIR", help="a prepared device spec: its SPEC.md becomes the project's, its "
+                                                     "project.yaml (design limits) is merged into agentic-pcb.yaml")
+    p.add_argument("--git", action="store_true", help="also create a git repository with a first commit (the run "
+                                                      "driver commits every attempt and every finished phase)")
     add("mcp", cmd_mcp, "serve the same functions over MCP (stdio)")
     p = add("hook", cmd_hook, "agent hook entry point (Claude Code)")
     p.add_argument("event", choices=["pretooluse", "posttooluse", "stop", "subagent-stop", "prompt"])
