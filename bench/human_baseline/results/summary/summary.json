@@ -1,0 +1,1022 @@
+{
+ "generated_at": "2026-12-18T13:58:58+00:00",
+ "note": "Sample of public GitHub repositories (repository search frame), KiCad 6+ projects only. Human baseline: repositories created before 2026-01-01, one project per repository (the largest usable one). Repositories created from 2026-01-01 on are reported separately because they may include AI-generated designs.",
+ "recent_from": "2026-01-01",
+ "selection": {
+  "frame_size": 10489,
+  "frame_retrieved_at": "2026-12-18T13:35:48+00:00",
+  "eligible": 5496,
+  "candidates": 1750,
+  "seed": 20261218,
+  "candidates_main": 1500,
+  "candidates_recent": 250
+ },
+ "coverage": {
+  "repositories_measured": 1750,
+  "not_yet_measured": 0,
+  "repository_status": {
+   "skipped": 764,
+   "ok": 983,
+   "parse_error": 3
+  },
+  "skip_reasons": {
+   "no_kicad_files": 367,
+   "legacy_kicad5_only": 249,
+   "no usable project (too_small)": 68,
+   "kicad_pro_without_schematic": 34,
+   "kicad_sch_without_kicad_pro": 33,
+   "no usable project (pre_kicad6)": 9,
+   "no usable project (unsafe_path)": 3,
+   "parse_error: no_usable_project: kicad-cli netlist export failed (decoupli": 2,
+   "parse_error: no_usable_project: not a kicad_sch file": 1,
+   "no usable project (lfs_pointer)": 1
+  },
+  "project_status": {
+   "ok": 1655,
+   "skipped": 216,
+   "parse_error": 6
+  },
+  "project_not_ok_reasons": {
+   "too_small": 195,
+   "pre_kicad6": 15,
+   "unsafe_path": 5,
+   "kicad-cli netlist export failed (decoupling not scored)": 3,
+   "not a kicad_sch file": 2,
+   "1 sheet(s) not read": 1,
+   "lfs_pointer": 1
+  },
+  "usable_repositories": 837,
+  "usable_projects": 1403,
+  "usable_repositories_recent": 146,
+  "usable_projects_recent": 252
+ },
+ "gate": {
+  "source": "variants/default.yaml",
+  "min_score": 80,
+  "max": {
+   "off_grid": 0,
+   "overlaps": 0,
+   "wire_crossings": 0,
+   "outside_frame": 0,
+   "unannotated": 0,
+   "power_symbols_misoriented": 0,
+   "titles_too_long": 0
+  },
+  "min": {
+   "wired_ratio": 0.5,
+   "interface_visibility": 0.8
+  }
+ },
+ "score": {
+  "n": 837,
+  "mean": 69.584,
+  "sd": 11.387,
+  "min": 34.9,
+  "max": 98.8,
+  "p5": 49.26,
+  "p10": 54.22,
+  "p25": 62.0,
+  "p50": 70.1,
+  "p75": 77.5,
+  "p90": 84.0,
+  "p95": 87.92,
+  "median_ci95": [
+   69.1,
+   71.0
+  ]
+ },
+ "score_all_projects": {
+  "n": 1403,
+  "mean": 69.889,
+  "sd": 11.775,
+  "min": 34.9,
+  "max": 100.0,
+  "p5": 49.51,
+  "p10": 54.62,
+  "p25": 61.75,
+  "p50": 70.1,
+  "p75": 77.8,
+  "p90": 85.0,
+  "p95": 90.3,
+  "median_ci95": [
+   69.1,
+   70.7
+  ]
+ },
+ "notes": [],
+ "reference": {
+  "repo": "bass-interface",
+  "project": "bass-interface.kicad_sch",
+  "commit": "4eb83d7",
+  "status": "ok",
+  "score": 43.5,
+  "categories": {
+   "grid & geometry": 100.0,
+   "clutter": 45.8,
+   "connections": 21.3,
+   "hierarchy": 0.0,
+   "orientation": 44.4,
+   "annotation & fields": 100.0,
+   "placement": 0.0,
+   "documentation": 50.0
+  },
+  "kicad_file_version": 20260306,
+  "kicad_major": "10",
+  "sheets": 10,
+  "symbols": 443,
+  "tool": {
+   "hb_version": "0.1.0",
+   "agentic_pcb": "0.0.1 (d3d8578, bundled 2026-12-18)",
+   "kicad_cli": "10.0.9",
+   "kicad_from": "apptainer",
+   "python": "3.12.8"
+  },
+  "gate": {
+   "score": false,
+   "off_grid <= 0": true,
+   "overlaps <= 0": false,
+   "wire_crossings <= 0": true,
+   "outside_frame <= 0": true,
+   "unannotated <= 0": true,
+   "power_symbols_misoriented <= 0": false,
+   "titles_too_long <= 0": false,
+   "wired_ratio >= 0.5": false,
+   "interface_visibility >= 0.8": false,
+   "all": false
+  },
+  "rank": {
+   "n": 837,
+   "below": 11,
+   "ties": 0,
+   "above": 826,
+   "percentile": 1.3,
+   "share_below_ci95": [
+    0.7,
+    2.3
+   ]
+  },
+  "rank_all_projects": {
+   "n": 1403,
+   "below": 21,
+   "ties": 0,
+   "above": 1382,
+   "percentile": 1.5,
+   "share_below_ci95": [
+    1.0,
+    2.3
+   ]
+  }
+ },
+ "gate_pass": {
+  "score": {
+   "k": 162,
+   "n": 837,
+   "pct": 19.4,
+   "ci95": [
+    16.8,
+    22.2
+   ]
+  },
+  "off_grid <= 0": {
+   "k": 597,
+   "n": 837,
+   "pct": 71.3,
+   "ci95": [
+    68.2,
+    74.3
+   ]
+  },
+  "overlaps <= 0": {
+   "k": 157,
+   "n": 837,
+   "pct": 18.8,
+   "ci95": [
+    16.3,
+    21.5
+   ]
+  },
+  "wire_crossings <= 0": {
+   "k": 242,
+   "n": 837,
+   "pct": 28.9,
+   "ci95": [
+    25.9,
+    32.1
+   ]
+  },
+  "outside_frame <= 0": {
+   "k": 756,
+   "n": 837,
+   "pct": 90.3,
+   "ci95": [
+    88.1,
+    92.1
+   ]
+  },
+  "unannotated <= 0": {
+   "k": 818,
+   "n": 837,
+   "pct": 97.7,
+   "ci95": [
+    96.5,
+    98.5
+   ]
+  },
+  "power_symbols_misoriented <= 0": {
+   "k": 263,
+   "n": 837,
+   "pct": 31.4,
+   "ci95": [
+    28.4,
+    34.6
+   ]
+  },
+  "titles_too_long <= 0": {
+   "k": 837,
+   "n": 837,
+   "pct": 100.0,
+   "ci95": [
+    99.5,
+    100.0
+   ]
+  },
+  "wired_ratio >= 0.5": {
+   "k": 649,
+   "n": 837,
+   "pct": 77.5,
+   "ci95": [
+    74.6,
+    80.2
+   ]
+  },
+  "interface_visibility >= 0.8": {
+   "k": 769,
+   "n": 837,
+   "pct": 91.9,
+   "ci95": [
+    89.8,
+    93.5
+   ]
+  },
+  "all": {
+   "k": 21,
+   "n": 837,
+   "pct": 2.5,
+   "ci95": [
+    1.6,
+    3.8
+   ]
+  }
+ },
+ "score_thresholds": {
+  "30": {
+   "k": 837,
+   "n": 837,
+   "pct": 100.0,
+   "ci95": [
+    99.5,
+    100.0
+   ]
+  },
+  "40": {
+   "k": 834,
+   "n": 837,
+   "pct": 99.6,
+   "ci95": [
+    99.0,
+    99.9
+   ]
+  },
+  "50": {
+   "k": 786,
+   "n": 837,
+   "pct": 93.9,
+   "ci95": [
+    92.1,
+    95.3
+   ]
+  },
+  "60": {
+   "k": 671,
+   "n": 837,
+   "pct": 80.2,
+   "ci95": [
+    77.3,
+    82.7
+   ]
+  },
+  "70": {
+   "k": 425,
+   "n": 837,
+   "pct": 50.8,
+   "ci95": [
+    47.4,
+    54.2
+   ]
+  },
+  "80": {
+   "k": 162,
+   "n": 837,
+   "pct": 19.4,
+   "ci95": [
+    16.8,
+    22.2
+   ]
+  },
+  "90": {
+   "k": 27,
+   "n": 837,
+   "pct": 3.2,
+   "ci95": [
+    2.2,
+    4.7
+   ]
+  }
+ },
+ "score_for_pass_share": {
+  "90%": 54.2,
+  "75%": 62.0,
+  "50%": 70.1,
+  "25%": 77.5,
+  "10%": 84.0
+ },
+ "categories": {
+  "grid & geometry": {
+   "n": 837,
+   "median": 70.0,
+   "p25": 60.8,
+   "p75": 100.0,
+   "reference": 100.0,
+   "reference_percentile": 84.8
+  },
+  "clutter": {
+   "n": 837,
+   "median": 50.0,
+   "p25": 31.1,
+   "p75": 67.9,
+   "reference": 45.8,
+   "reference_percentile": 43.5
+  },
+  "connections": {
+   "n": 837,
+   "median": 85.7,
+   "p25": 76.2,
+   "p75": 100.0,
+   "reference": 21.3,
+   "reference_percentile": 1.1
+  },
+  "hierarchy": {
+   "n": 837,
+   "median": 100.0,
+   "p25": 76.3,
+   "p75": 100.0,
+   "reference": 0.0,
+   "reference_percentile": 0.8
+  },
+  "orientation": {
+   "n": 837,
+   "median": 57.6,
+   "p25": 44.4,
+   "p75": 100.0,
+   "reference": 44.4,
+   "reference_percentile": 27.4
+  },
+  "annotation & fields": {
+   "n": 837,
+   "median": 77.9,
+   "p25": 63.6,
+   "p75": 100.0,
+   "reference": 100.0,
+   "reference_percentile": 80.9
+  },
+  "placement": {
+   "n": 837,
+   "median": 20.0,
+   "p25": 0.0,
+   "p75": 100.0,
+   "reference": 0.0,
+   "reference_percentile": 20.8
+  },
+  "documentation": {
+   "n": 837,
+   "median": 75.0,
+   "p25": 50.0,
+   "p75": 100.0,
+   "reference": 50.0,
+   "reference_percentile": 24.7
+  }
+ },
+ "metrics": {
+  "off_grid_ratio": {
+   "category": "grid & geometry",
+   "n": 837,
+   "median": 0.0,
+   "p25": 0.0,
+   "p75": 0.007,
+   "full_subscore_pct": 71.3,
+   "reference": 0.0
+  },
+  "dangling_per_sheet": {
+   "category": "grid & geometry",
+   "n": 837,
+   "median": 4.0,
+   "p25": 0.0,
+   "p75": 14.0,
+   "full_subscore_pct": 36.1,
+   "reference": 0.0
+  },
+  "diagonal_wires": {
+   "category": "grid & geometry",
+   "n": 837,
+   "median": 0.0,
+   "p25": 0.0,
+   "p75": 0.0,
+   "full_subscore_pct": 94.1,
+   "reference": 0
+  },
+  "crossings_per_sheet": {
+   "category": "clutter",
+   "n": 837,
+   "median": 3.0,
+   "p25": 0.0,
+   "p75": 12.0,
+   "full_subscore_pct": 28.9,
+   "reference": 0.0
+  },
+  "four_way_junctions": {
+   "category": "clutter",
+   "n": 837,
+   "median": 2.0,
+   "p25": 0.0,
+   "p75": 5.0,
+   "full_subscore_pct": 33.6,
+   "reference": 0
+  },
+  "overlaps_per_10_symbols": {
+   "category": "clutter",
+   "n": 837,
+   "median": 1.613,
+   "p25": 0.435,
+   "p75": 3.333,
+   "full_subscore_pct": 18.8,
+   "reference": 3.295711060948081
+  },
+  "wires_through_symbols": {
+   "category": "clutter",
+   "n": 837,
+   "median": 0.0,
+   "p25": 0.0,
+   "p75": 2.0,
+   "full_subscore_pct": 53.5,
+   "reference": 6
+  },
+  "outside_frame": {
+   "category": "clutter",
+   "n": 837,
+   "median": 0.0,
+   "p25": 0.0,
+   "p75": 0.0,
+   "full_subscore_pct": 90.3,
+   "reference": 0
+  },
+  "wired_ratio": {
+   "category": "connections",
+   "n": 837,
+   "median": 0.731,
+   "p25": 0.535,
+   "p75": 0.909,
+   "full_subscore_pct": 68.0,
+   "reference": 0.0
+  },
+  "short_hop_ratio": {
+   "category": "connections",
+   "n": 837,
+   "median": 0.0,
+   "p25": 0.0,
+   "p75": 0.0,
+   "full_subscore_pct": 85.8,
+   "reference": 0.18902439024390244
+  },
+  "single_sheet_global_ratio": {
+   "category": "connections",
+   "n": 837,
+   "median": 0.0,
+   "p25": 0.0,
+   "p75": 1.0,
+   "full_subscore_pct": 61.2,
+   "reference": 0.0
+  },
+  "supply_labels": {
+   "category": "connections",
+   "n": 837,
+   "median": 0.0,
+   "p25": 0.0,
+   "p75": 3.0,
+   "full_subscore_pct": 61.8,
+   "reference": 22
+  },
+  "interface_visibility": {
+   "category": "hierarchy",
+   "n": 837,
+   "median": 1.0,
+   "p25": 1.0,
+   "p75": 1.0,
+   "full_subscore_pct": 90.7,
+   "reference": 0.0
+  },
+  "max_symbols_per_sheet": {
+   "category": "hierarchy",
+   "n": 837,
+   "median": 35.0,
+   "p25": 20.0,
+   "p75": 59.0,
+   "full_subscore_pct": 57.2,
+   "reference": 95
+  },
+  "power_orientation_ok": {
+   "category": "orientation",
+   "n": 837,
+   "median": 0.889,
+   "p25": 0.676,
+   "p75": 1.0,
+   "full_subscore_pct": 31.4,
+   "reference": 0.7553516819571866
+  },
+  "ic_upright_ratio": {
+   "category": "orientation",
+   "n": 837,
+   "median": 1.0,
+   "p25": 1.0,
+   "p75": 1.0,
+   "full_subscore_pct": 78.3,
+   "reference": 1.0
+  },
+  "annotation_by_sheet": {
+   "category": "annotation & fields",
+   "n": 837,
+   "median": 1.0,
+   "p25": 1.0,
+   "p75": 1.0,
+   "full_subscore_pct": 75.6,
+   "reference": 1.0
+  },
+  "unannotated": {
+   "category": "annotation & fields",
+   "n": 837,
+   "median": 0.0,
+   "p25": 0.0,
+   "p75": 0.0,
+   "full_subscore_pct": 97.7,
+   "reference": 0
+  },
+  "values_visible_ratio": {
+   "category": "annotation & fields",
+   "n": 837,
+   "median": 1.0,
+   "p25": 0.884,
+   "p75": 1.0,
+   "full_subscore_pct": 53.6,
+   "reference": 1.0
+  },
+  "small_text": {
+   "category": "annotation & fields",
+   "n": 837,
+   "median": 0.0,
+   "p25": 0.0,
+   "p75": 0.0,
+   "full_subscore_pct": 85.2,
+   "reference": 0
+  },
+  "decoupling_near_ratio": {
+   "category": "placement",
+   "n": 837,
+   "median": 0.5,
+   "p25": 0.154,
+   "p75": 1.0,
+   "full_subscore_pct": 38.7,
+   "reference": 0.05128205128205128
+  },
+  "title_block_ratio": {
+   "category": "documentation",
+   "n": 837,
+   "median": 0.75,
+   "p25": 0.0,
+   "p75": 1.0,
+   "full_subscore_pct": 49.8,
+   "reference": 1.0
+  },
+  "titles_too_long": {
+   "category": "documentation",
+   "n": 837,
+   "median": 0.0,
+   "p25": 0.0,
+   "p75": 0.0,
+   "full_subscore_pct": 100.0,
+   "reference": 9
+  }
+ },
+ "by_kicad_version": [
+  {
+   "group": "0",
+   "n": 1,
+   "median": 93.0,
+   "p25": 93.0,
+   "p75": 93.0,
+   "pass_score_gate_pct": 100.0
+  },
+  {
+   "group": "6",
+   "n": 220,
+   "median": 69.2,
+   "p25": 62.3,
+   "p75": 77.7,
+   "pass_score_gate_pct": 22.3
+  },
+  {
+   "group": "7",
+   "n": 183,
+   "median": 69.2,
+   "p25": 60.9,
+   "p75": 75.5,
+   "pass_score_gate_pct": 14.2
+  },
+  {
+   "group": "8",
+   "n": 162,
+   "median": 72.7,
+   "p25": 63.9,
+   "p75": 79.4,
+   "pass_score_gate_pct": 23.5
+  },
+  {
+   "group": "8 nightly",
+   "n": 1,
+   "median": 72.6,
+   "p25": 72.6,
+   "p75": 72.6,
+   "pass_score_gate_pct": 0.0
+  },
+  {
+   "group": "9",
+   "n": 191,
+   "median": 71.3,
+   "p25": 63.8,
+   "p75": 79.2,
+   "pass_score_gate_pct": 22.0
+  },
+  {
+   "group": "9 nightly",
+   "n": 7,
+   "median": 59.6,
+   "p25": 59.6,
+   "p75": 64.8,
+   "pass_score_gate_pct": 0.0
+  },
+  {
+   "group": "10",
+   "n": 71,
+   "median": 66.9,
+   "p25": 56.5,
+   "p75": 74.9,
+   "pass_score_gate_pct": 8.5
+  },
+  {
+   "group": "10 nightly",
+   "n": 1,
+   "median": 61.9,
+   "p25": 61.9,
+   "p75": 61.9,
+   "pass_score_gate_pct": 0.0
+  }
+ ],
+ "by_created_year": [
+  {
+   "group": "2014",
+   "n": 1,
+   "median": 86.5,
+   "p25": 86.5,
+   "p75": 86.5,
+   "pass_score_gate_pct": 100.0
+  },
+  {
+   "group": "2015",
+   "n": 2,
+   "median": 67.7,
+   "p25": 58.5,
+   "p75": 76.8,
+   "pass_score_gate_pct": 50.0
+  },
+  {
+   "group": "2016",
+   "n": 4,
+   "median": 54.5,
+   "p25": 50.8,
+   "p75": 59.8,
+   "pass_score_gate_pct": 0.0
+  },
+  {
+   "group": "2017",
+   "n": 6,
+   "median": 65.8,
+   "p25": 64.7,
+   "p75": 68.8,
+   "pass_score_gate_pct": 0.0
+  },
+  {
+   "group": "2018",
+   "n": 8,
+   "median": 66.5,
+   "p25": 58.6,
+   "p75": 70.8,
+   "pass_score_gate_pct": 12.5
+  },
+  {
+   "group": "2019",
+   "n": 17,
+   "median": 69.4,
+   "p25": 54.5,
+   "p75": 73.2,
+   "pass_score_gate_pct": 11.8
+  },
+  {
+   "group": "2020",
+   "n": 31,
+   "median": 65.4,
+   "p25": 57.0,
+   "p75": 72.2,
+   "pass_score_gate_pct": 16.1
+  },
+  {
+   "group": "2021",
+   "n": 66,
+   "median": 64.8,
+   "p25": 57.0,
+   "p75": 73.3,
+   "pass_score_gate_pct": 6.1
+  },
+  {
+   "group": "2022",
+   "n": 133,
+   "median": 68.9,
+   "p25": 61.9,
+   "p75": 77.6,
+   "pass_score_gate_pct": 22.6
+  },
+  {
+   "group": "2023",
+   "n": 162,
+   "median": 70.0,
+   "p25": 61.6,
+   "p75": 76.1,
+   "pass_score_gate_pct": 14.8
+  },
+  {
+   "group": "2024",
+   "n": 193,
+   "median": 70.9,
+   "p25": 63.6,
+   "p75": 78.7,
+   "pass_score_gate_pct": 22.3
+  },
+  {
+   "group": "2025",
+   "n": 214,
+   "median": 72.8,
+   "p25": 65.9,
+   "p75": 79.4,
+   "pass_score_gate_pct": 23.8
+  }
+ ],
+ "by_symbols": [
+  {
+   "group": "5-19",
+   "n": 181,
+   "median": 79.0,
+   "p25": 72.5,
+   "p75": 85.0,
+   "pass_score_gate_pct": 48.1
+  },
+  {
+   "group": "20-49",
+   "n": 275,
+   "median": 72.8,
+   "p25": 66.8,
+   "p75": 78.7,
+   "pass_score_gate_pct": 21.8
+  },
+  {
+   "group": "50-99",
+   "n": 215,
+   "median": 65.1,
+   "p25": 59.2,
+   "p75": 72.8,
+   "pass_score_gate_pct": 4.7
+  },
+  {
+   "group": "100-199",
+   "n": 117,
+   "median": 60.4,
+   "p25": 50.7,
+   "p75": 67.7,
+   "pass_score_gate_pct": 4.3
+  },
+  {
+   "group": "200+",
+   "n": 49,
+   "median": 59.6,
+   "p25": 52.4,
+   "p75": 64.3,
+   "pass_score_gate_pct": 0.0
+  }
+ ],
+ "by_sheets": [
+  {
+   "group": "1 sheet",
+   "n": 616,
+   "median": 73.0,
+   "p25": 65.4,
+   "p75": 80.0,
+   "pass_score_gate_pct": 25.5
+  },
+  {
+   "group": "2-4 sheets",
+   "n": 103,
+   "median": 60.1,
+   "p25": 53.5,
+   "p75": 67.5,
+   "pass_score_gate_pct": 1.9
+  },
+  {
+   "group": "5-9 sheets",
+   "n": 86,
+   "median": 61.9,
+   "p25": 54.7,
+   "p75": 69.4,
+   "pass_score_gate_pct": 2.3
+  },
+  {
+   "group": "10+ sheets",
+   "n": 32,
+   "median": 60.5,
+   "p25": 58.0,
+   "p75": 66.1,
+   "pass_score_gate_pct": 3.1
+  }
+ ],
+ "main_commit_before_recent": {
+  "n": 575,
+  "excluded_commit_on_or_after": 262,
+  "score": {
+   "n": 575,
+   "mean": 70.109,
+   "sd": 11.346,
+   "min": 38.7,
+   "max": 98.8,
+   "p5": 49.64,
+   "p10": 54.94,
+   "p25": 62.7,
+   "p50": 70.7,
+   "p75": 78.0,
+   "p90": 84.12,
+   "p95": 88.0,
+   "median_ci95": [
+    69.4,
+    72.0
+   ]
+  },
+  "reference_rank": {
+   "n": 575,
+   "below": 8,
+   "ties": 0,
+   "above": 567,
+   "percentile": 1.4,
+   "share_below_ci95": [
+    0.7,
+    2.7
+   ]
+  }
+ },
+ "recent": {
+  "label": "2026, may include AI-generated designs",
+  "created_from": "2026-01-01",
+  "usable_repositories": 146,
+  "usable_projects": 252,
+  "score": {
+   "n": 146,
+   "mean": 71.263,
+   "sd": 10.539,
+   "min": 45.9,
+   "max": 93.7,
+   "p5": 54.525,
+   "p10": 58.05,
+   "p25": 63.525,
+   "p50": 70.85,
+   "p75": 77.9,
+   "p90": 85.55,
+   "p95": 88.65,
+   "median_ci95": [
+    68.4,
+    73.6
+   ]
+  },
+  "reference_rank": {
+   "n": 146,
+   "below": 0,
+   "ties": 0,
+   "above": 146,
+   "percentile": 0.0,
+   "share_below_ci95": [
+    0.0,
+    2.6
+   ]
+  },
+  "gate_pass": {
+   "score": {
+    "k": 33,
+    "n": 146,
+    "pct": 22.6,
+    "ci95": [
+     16.6,
+     30.0
+    ]
+   },
+   "all": {
+    "k": 2,
+    "n": 146,
+    "pct": 1.4,
+    "ci95": [
+     0.4,
+     4.9
+    ]
+   }
+  },
+  "categories": {
+   "grid & geometry": 100.0,
+   "clutter": 56.0,
+   "connections": 83.9,
+   "hierarchy": 100.0,
+   "orientation": 75.6,
+   "annotation & fields": 100.0,
+   "placement": 0.0,
+   "documentation": 50.0
+  },
+  "by_kicad_version": [
+   {
+    "group": "0",
+    "n": 1,
+    "median": 63.4,
+    "p25": 63.4,
+    "p75": 63.4,
+    "pass_score_gate_pct": 0.0
+   },
+   {
+    "group": "1",
+    "n": 1,
+    "median": 63.0,
+    "p25": 63.0,
+    "p75": 63.0,
+    "pass_score_gate_pct": 0.0
+   },
+   {
+    "group": "10",
+    "n": 82,
+    "median": 69.9,
+    "p25": 62.8,
+    "p75": 77.7,
+    "pass_score_gate_pct": 20.7
+   },
+   {
+    "group": "6",
+    "n": 1,
+    "median": 64.4,
+    "p25": 64.4,
+    "p75": 64.4,
+    "pass_score_gate_pct": 0.0
+   },
+   {
+    "group": "7",
+    "n": 3,
+    "median": 77.0,
+    "p25": 77.0,
+    "p75": 81.0,
+    "pass_score_gate_pct": 33.3
+   },
+   {
+    "group": "8",
+    "n": 6,
+    "median": 68.0,
+    "p25": 65.4,
+    "p75": 73.6,
+    "pass_score_gate_pct": 16.7
+   },
+   {
+    "group": "9",
+    "n": 52,
+    "median": 71.3,
+    "p25": 65.5,
+    "p75": 80.8,
+    "pass_score_gate_pct": 26.9
+   }
+  ]
+ }
+}
