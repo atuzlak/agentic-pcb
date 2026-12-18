@@ -106,3 +106,8 @@ Dated entries, newest last. Authors: Aleksandar Tuzlak, with Claude Code (Opus 5
 - Baseline re-measured on Euler with the structure metrics (`bench/human_baseline/results_v03/`, same 1750 repos and commits). Against the 60 rated schematics (sets 1+2): label-only small parts share +0.26, titled frames +0.16, label-only pins at large parts per sheet +0.63, lookups per sheet +0.63, v0.2 +0.65 (pooled; set 2 alone 0.52).
 - Cross-validated models (fit on one set, test on the other; leave-one-out on all 60) all land at about 0.6–0.7; the structure metrics do not improve on lookups + density. The hypothesis from three images (labels at MCU/connector pins are accepted inside titled blocks) is not supported by the data.
 - Decision: no v0.3 for now. v0.2 stays an indicator (agreement about 0.5–0.65 with rater A), not a gate. The decisive test of the redraw engine is a blind human rating of the redrawn sheets.
+
+## 2026-12-18 — Redraw engine passes its first human test
+- Rating set 3 (pre-registered): redrawn bass-interface pages rated higher than the originals in 10 of 10 pairs (originals 1–2, redrawn 3–5); redrawn median 5 vs blind human pages 4. Both criteria met. Not blind for the bass pages (the rater is the author); one rater. Details: `bench/human_baseline/rating/analysis_set3.md`.
+- Score v0.2 tracked the 15 blind human pages well (Spearman 0.84).
+- Next for the engine: usb_audio (pin-mapped circuits), top-sheet crossings, sheet sizes; then blind raters who don't know the project.
