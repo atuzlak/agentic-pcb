@@ -244,7 +244,7 @@ class Driver:
                     continue
                 bad_sessions = 0
                 with self.lock:
-                    self.stage(phase, "review", session_error=None if res.ok else res.error)
+                    self.stage(phase, "review", session_error=None if res.ok else res.error, post_notes=None)
                     for step in (self.cfg.get("post_work") or {}).get(phase, []):
                         self.post_step(phase, attempt, step)
             # gate
@@ -258,10 +258,12 @@ class Driver:
                 if not ok:
                     failed = [r for r in results if not r.ok]
                     n = e.record_check_failure(phase, [r.name for r in failed])
-                    note = e.state.data["phases"][phase].get("driver", {}).get("session_error")
+                    dstate = e.state.data["phases"][phase].get("driver", {})
+                    note, steps = dstate.get("session_error"), dstate.get("post_notes") or []
                     self.write_findings(phase, f"The gate checks of phase '{phase}' fail after attempt {n}:\n\n"
                                         + C.format_results(failed, phase)
-                                        + (f"\n\nThe previous session ended with an error: {note}" if note else ""))
+                                        + (f"\n\nThe previous session ended with an error: {note}" if note else "")
+                                        + "".join(f"\n\n{x}" for x in steps))
                     self.commit(phase, f"agentic-pcb: {phase} attempt {n} (checks fail)", "attempt")
                     self.stage(phase, "work")
                     continue
@@ -356,6 +358,10 @@ class Driver:
         except Exception as ex:  # noqa: BLE001  a failing step never stops the run: the gates judge the result
             info = {"ok": False, "error": f"{type(ex).__name__}: {ex}"}
         self.e.rec.log("post_step", phase=phase, attempt=attempt, step=step.get("step"), **info)
+        d = self.e.state.data["phases"][phase].setdefault("driver", {})
+        if info.get("note") or info.get("error"):           # reaches the next session if the gate fails
+            d.setdefault("post_notes", []).append(info.get("note") or f"step {step.get('step')} failed: {info['error']}")
+            self.e.state.save()
         self.out(f"[{phase}] step {step.get('step')}: " + ", ".join(f"{k} {v}" for k, v in info.items()
                                                                      if k in ("ok", "adopted", "reason", "error")))
 

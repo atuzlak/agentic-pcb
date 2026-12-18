@@ -1,0 +1,15 @@
+# The agent decides the circuit; the redraw engine draws it. After every work session of the schematic
+# phase the driver runs the `redraw` step (src/agentic_pcb/poststeps.py): it calls `agentic-pcb redraw` on
+# the session's schematic, writes the netlist and the ERC report of the session's drawing to reference/,
+# and puts the redrawn sheets in place if the engine accepts them and no readability score got lower.
+# The gates of the `redraw` variant then check what is in the project: the same circuit as the session's
+# (netlist_equivalence), no ERC error beyond it (erc_baseline), and readable (schematic_readability).
+# The ordinary ERC gate of the phase still demands zero errors.
+# Only `agentic-pcb run` runs the step; with `check`/`done` by hand, run `agentic-pcb redraw` yourself.
+name: redraw-auto
+extends: redraw
+description: redraw gates + the driver redraws the schematic after each work session of the schematic phase
+driver:
+  post_work:
+    schematic:
+      - {step: redraw, adopt: if_better}
