@@ -16,6 +16,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
 from ..kicad.schematic import Box, Schematic, Sheet, Symbol
+from . import structure
 
 GRID = 1.27
 SUPPLY_RE = re.compile(r"^(\+|-)?\d+V\d*[A-Z]*$|^(\+|-)?V(CC|DD|EE|SS|BUS|IN|BAT|REF)\w*$|^[AD]?GND\w*$", re.I)
@@ -228,6 +229,7 @@ def analyse_sheet(sh: Sheet, rep: Report, cfg: dict) -> dict:
     # ---- connectivity on this sheet (geometric)
     net = SheetNet(sh)
     cls = Counter()
+    per_sym = defaultdict(Counter)            # id(symbol) -> pin classes, for structure metrics (v0.3)
     for g in net.groups():
         syms_in = {id(it[4][0]) for it in g if it[1] == "pin"}
         has = {k: any(it[1] == k for it in g) for k in ("power", "label", "sheetpin", "nc")}
@@ -248,10 +250,12 @@ def analyse_sheet(sh: Sheet, rep: Report, cfg: dict) -> dict:
             else:
                 c = "unconnected"
             cls[c] += 1
+            per_sym[id(s)][c] += 1
     m["pins_wired_to_part"] = cls["wired"]
     m["pins_label_only"] = cls["label_only"]
     m["pins_power_symbol"] = cls["power"]
     m["pins_unconnected"] = cls["unconnected"]
+    m.update(structure.sheet_structure(sh, per_sym))
 
     dangling = 0
     for i, w in enumerate(sh.wires):
@@ -438,7 +442,7 @@ def analyse(sch: Schematic, netlist: dict | None = None, cfg: dict | None = None
     ps, M = rep.per_sheet, rep.metrics
     M["sheets"] = len(sch.sheets)
     M["hierarchy_depth"] = max((s.depth for s in sch.sheets), default=0)
-    for k in SUMMED:
+    for k in SUMMED + structure.STRUCTURE_SUMMED:
         M[k] = sum(v.get(k, 0) for v in ps.values())
     M["max_symbols_per_sheet"] = max((v["symbols"] for v in ps.values()), default=0)
     M["sheets_with_parts"] = sum(1 for v in ps.values() if v["symbols"] > 0)
@@ -513,6 +517,7 @@ def analyse(sch: Schematic, netlist: dict | None = None, cfg: dict | None = None
     M["title_block_ratio"] = M["title_blocks_complete"] / M["sheets"] if M["sheets"] else 0.0
     if M.get("decoupling_caps") is not None:
         M["decoupling_near_ratio"] = M["decoupling_near_ic"] / M["decoupling_caps"] if M["decoupling_caps"] else 1.0
+    M.update(structure.derived(M))
     score(rep)
     return rep
 
