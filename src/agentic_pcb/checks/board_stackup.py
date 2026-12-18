@@ -10,10 +10,13 @@ def _is_gnd(net: str) -> bool:
 
 
 @register("board_stackup")
-def board_stackup(ctx, pcb: str = "{pcb}", max_outline_mm=(100, 100), copper_layers: int = 4,
+def board_stackup(ctx, pcb: str = "{pcb}", max_outline_mm=(100, 100), copper_layers=4,
                   gnd_plane_layer: str | None = "In1.Cu", split_plane_layer: str | None = "In2.Cu",
                   min_split_nets: int = 2, top_side_only: bool = True,
-                  top_side_reason: str = "Economic PCBA"):
+                  top_side_reason: str = "Economic PCBA", gnd_plane_min_layers: int | None = None):
+    """``copper_layers``: one number, or a list of allowed numbers (e.g. [2, 4] when the SPEC leaves the
+    choice to the architecture). ``gnd_plane_min_layers``: require the ground plane only on boards with
+    at least that many copper layers (default: always)."""
     board = ctx.path(pcb)
     if not ctx.check(board.is_file(), "PCB file exists"):
         return False
@@ -22,7 +25,13 @@ def board_stackup(ctx, pcb: str = "{pcb}", max_outline_mm=(100, 100), copper_lay
     ctx.check(bbox is not None and bbox[0] <= w + 0.01 and bbox[1] <= h + 0.01,
               f"single board outline <= {w:g} x {h:g} mm",
               f"outline {bbox[0]:.1f} x {bbox[1]:.1f} mm" if bbox else "no Edge.Cuts outline found")
-    ctx.check(len(copper) == copper_layers, f"{copper_layers} copper layers", f"found {copper}")
+    if isinstance(copper_layers, (list, tuple)):
+        ctx.check(len(copper) in [int(n) for n in copper_layers],
+                  f"copper layers: one of {', '.join(str(n) for n in copper_layers)}", f"found {copper}")
+    else:
+        ctx.check(len(copper) == copper_layers, f"{copper_layers} copper layers", f"found {copper}")
+    if gnd_plane_layer and gnd_plane_min_layers and len(copper) < int(gnd_plane_min_layers):
+        gnd_plane_layer = None             # e.g. a 2-layer board: no inner plane to require
     if gnd_plane_layer:
         g = gnd_plane_layer
         on = [n for n, ls in zones if g in ls or "*.Cu" in ls]

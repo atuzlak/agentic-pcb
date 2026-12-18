@@ -151,9 +151,36 @@ class Project:
         remove = set(g.get("remove", []))
         checks = [c for c in checks if c.get("check") not in remove and c.get("id") not in remove]
         checks += [dict(c) for c in g.get("add", [])]
+        checks = [self.with_project_values(c) for c in checks]
         for c in checks:                    # the variant is the experiment knob: its options win
             c.update({k: v for k, v in self.variant.check_options.get(c.get("check"), {}).items() if k != "check"})
         return checks
+
+    def with_project_values(self, c: dict) -> dict:
+        """``from: design.cost`` in a check entry: the values under that key of the project file become
+        parameters of the check (they override the entry's own). ``require: [...]`` names the parameters that
+        must have a value; if one has none, the check is replaced by one that fails and says what to add."""
+        src, req = c.pop("from", None), c.pop("require", [])
+        if not src:
+            return c
+        vals = self.raw
+        for key in str(src).split("."):
+            vals = vals.get(key) if isinstance(vals, dict) else None
+        if isinstance(vals, dict):
+            c.update({k: v for k, v in vals.items() if v is not None})
+        missing = [k for k in req if c.get(k) is None]
+        if missing:
+            return {"check": "project_parameters", "needed_by": c.get("check"), "source": src, "missing": missing}
+        return c
+
+    def missing_parameters(self) -> list[dict]:
+        """Checks of any phase that cannot run because the project file lacks a required value."""
+        out = []
+        for ph in self.phases:
+            for c in self.gate_checks(ph):
+                if c.get("check") == "project_parameters" and c not in out:
+                    out.append(c)
+        return out
 
     def max_attempts(self, phase: str) -> int:
         return int(self.phases[phase].get("max_attempts", self.variant.max_attempts))

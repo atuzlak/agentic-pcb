@@ -26,8 +26,17 @@ def col(row: dict, *names: str) -> str:
 
 
 @register("jlcpcb_package")
-def jlcpcb_package(ctx, dir: str = "jlcpcb", max_extended: int = 15, inner_layers=("in1", "in2")):
+def jlcpcb_package(ctx, dir: str = "jlcpcb", max_extended: int = 15, inner_layers=("in1", "in2"),
+                   pcb: str = "{pcb}"):
+    """``inner_layers``: names that must appear in the Gerber zip; ``auto`` takes them from the board
+    (a 2-layer board has none, a 4-layer board In1 and In2), for profiles that leave the layer count open."""
     d = ctx.fmt(dir).rstrip("/")
+    if inner_layers == "auto":
+        from ..kicad.board import board_info
+        board = ctx.path(pcb)
+        if not ctx.check(board.is_file(), "PCB file exists (inner layers of the Gerbers are taken from it)"):
+            return
+        inner_layers = tuple(f"in{i}" for i in range(1, len(board_info(board)[0]) - 1))
     gz = ctx.path(f"{d}/gerbers.zip")
     if ctx.check(gz.is_file(), f"{d}/gerbers.zip exists"):
         try:

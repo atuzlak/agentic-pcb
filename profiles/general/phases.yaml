@@ -1,7 +1,9 @@
 # Phase graph and gate checks of the general profile (no device-type assumptions).
 # Placeholders: {schematic} {pcb} {kicad_project} {sim} come from the project file's `paths`.
-# Open (see docs/roadmap.md): cost limits and layer count from the project/SPEC instead of fixed values,
-# so the cost_summary and board_stackup checks can gate this profile too; until then the reviewer checks them.
+# `from: design.<key>` takes the parameters of a check from the `design:` block of the project file
+# (agentic-pcb.yaml): the limits of this device, copied from SPEC.md by a person before the run starts and
+# frozen with the project file. `require:` lists the values that must be set there; `agentic-pcb start`
+# refuses to start while one is missing.
 
 phases:
   architecture:
@@ -27,6 +29,14 @@ phases:
     checks:
       - {check: nonempty, paths: [docs/05_layout_notes.md]}
       - {check: drc}
+      - check: board_stackup            # outline, layer count, GND plane on 4-layer boards, one-sided assembly
+        from: design.board
+        require: [copper_layers, max_outline_mm]
+        gnd_plane_layer: In1.Cu
+        gnd_plane_min_layers: 4
+        split_plane_layer: null
+        top_side_only: true
+        top_side_reason: "JLCPCB PCBA, one side"
 
   firmware:
     agent: firmware
@@ -39,7 +49,7 @@ phases:
     deps: [pcb]
     checks:
       - {check: nonempty, paths: [jlcpcb/order_settings.md, jlcpcb/cost_estimate.md]}
-      - {check: jlcpcb_package, dir: jlcpcb, max_extended: 15}
+      - {check: jlcpcb_package, dir: jlcpcb, max_extended: 15, inner_layers: auto, from: design.jlcpcb}
 
   docs:
     agent: docs
@@ -48,6 +58,10 @@ phases:
       - check: nonempty
         paths: [docs/09_assembly_guide.md, docs/10_test_plan.md, docs/11_risks.md, README.md,
                 docs/cost_summary.json, docs/cost_summary.md]
+      - check: cost_summary             # per-unit cost of the finished device against the SPEC's hard limit
+        file: docs/cost_summary.json
+        from: design.cost
+        require: [units, hard_limit, target, currency]
       - check: glob_count
         pattern: "renders/*.png"
         min_count: 2

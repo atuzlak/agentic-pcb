@@ -112,3 +112,138 @@ def test_unknown_phase_raises(tmp_path):
     e = engine(make_project(tmp_path, PHASES))
     with pytest.raises(KeyError):
         e.run_checks("nope")
+
+
+# ---------------------------------------------------------------- limits of the device from the project file
+PARAM_PHASES = """
+phases:
+  docs:
+    deps: []
+    checks:
+      - {check: cost_summary, file: cost.json, from: design.cost, require: [units, hard_limit, target, currency]}
+"""
+
+
+def test_check_parameters_come_from_the_project_file(tmp_path):
+    cfg = make_project(tmp_path, PARAM_PHASES, extra="design:\n  cost: {units: 10, hard_limit: 25, target: 20, "
+                                                     "currency: USD}\n")
+    e = engine(cfg)
+    c = e.p.gate_checks("docs")[0]
+    assert c == {"check": "cost_summary", "file": "cost.json", "units": 10, "hard_limit": 25, "target": 20,
+                 "currency": "USD"}
+    assert e.p.missing_parameters() == []
+    (cfg.parent / "cost.json").write_text(json.dumps({"units": 10, "per_unit_usd": 24.5}))
+    ok, res = e.run_checks("docs")
+    assert ok and any("above the USD 20 target" in r.name for r in res if r.warning)
+    (cfg.parent / "cost.json").write_text(json.dumps({"units": 10, "per_unit_usd": 25.5}))
+    ok, res = e.run_checks("docs")
+    assert not ok and any("USD 25 (hard limit)" in r.name for r in res if not r.ok)
+    # a figure in another currency is not accepted as the SPEC's currency
+    (cfg.parent / "cost.json").write_text(json.dumps({"units": 10, "per_unit_chf": 1.0}))
+    assert not e.run_checks("docs")[0]
+    (cfg.parent / "cost.json").write_text(json.dumps({"units": 10, "per_unit": 9.0, "currency": "usd"}))
+    assert e.run_checks("docs")[0]
+
+
+def test_run_does_not_start_while_a_required_limit_is_missing(tmp_path):
+    cfg = make_project(tmp_path, PARAM_PHASES, extra="design:\n  cost: {units: 5, hard_limit: null, currency: EUR}\n")
+    e = engine(cfg)
+    assert e.p.gate_checks("docs")[0] == {"check": "project_parameters", "needed_by": "cost_summary",
+                                          "source": "design.cost", "missing": ["hard_limit", "target"]}
+    ok, res = e.start()
+    assert not ok and e.state.data["run"] is None
+    bad = [r for r in res if not r.ok]
+    assert len(bad) == 1 and "design.cost.hard_limit, design.cost.target" in bad[0].detail
+    ok, res = e.run_checks("docs")
+    assert not ok                                    # and the gate itself fails, it is never skipped
+
+
+def test_general_profile_gates_cost_and_stackup(tmp_path, capsys):
+    """`init` writes the design block; without the device's cost limits the run does not start."""
+    from agentic_pcb.cli import main
+    root = tmp_path / "dev"
+    assert main(["init", str(root)]) == 0
+    text = (root / "agentic-pcb.yaml").read_text()
+    assert "design:" in text and "hard_limit: null" in text and "copper_layers:" in text
+    p = Project.load(config=root / "agentic-pcb.yaml")
+    missing = p.missing_parameters()
+    assert [m["needed_by"] for m in missing] == ["cost_summary"]
+    assert missing[0]["missing"] == ["units", "hard_limit", "target", "currency"]
+    stack = [c for c in p.gate_checks("pcb") if c["check"] == "board_stackup"][0]
+    assert stack["copper_layers"] == [2, 4] and stack["gnd_plane_min_layers"] == 4 and stack["split_plane_layer"] is None
+    assert [c for c in p.gate_checks("jlcpcb") if c["check"] == "jlcpcb_package"][0]["max_extended"] == 15
+    (root / "agentic-pcb.yaml").write_text(text.replace("units: null", "units: 5").replace("target: null", "target: 20")
+                                           .replace("hard_limit: null", "hard_limit: 30")
+                                           .replace("currency: null", "currency: CHF"))
+    p = Project.load(config=root / "agentic-pcb.yaml")
+    assert p.missing_parameters() == []
+    cost = [c for c in p.gate_checks("final") if c["check"] == "cost_summary"][0]
+    assert (cost["units"], cost["hard_limit"], cost["target"], cost["currency"]) == (5, 30, 20, "CHF")
+    # the reference profile is untouched: fixed values, no project block needed
+    audio = tmp_path / "audio"
+    assert main(["init", str(audio), "--profile", "mixed-signal-audio"]) == 0
+    pa = Project.load(config=audio / "agentic-pcb.yaml")
+    assert pa.missing_parameters() == [] and "design:" not in (audio / "agentic-pcb.yaml").read_text()
+    c = [c for c in pa.gate_checks("docs") if c["check"] == "cost_summary"][0]
+    assert c == {"check": "cost_summary", "file": "docs/cost_summary.json", "units": 5, "hard_limit": 80, "target": 60}
+
+
+BOARD = """(kicad_pcb (version 20241229) (generator "test")
+  (layers {layers} (25 "Edge.Cuts" user))
+  (gr_rect (start 0 0) (end 30 20) (layer "Edge.Cuts"))
+)
+"""
+
+
+def board_project(tmp_path, n_layers):
+    names = ["F.Cu"] + [f"In{i}.Cu" for i in range(1, n_layers - 1)] + ["B.Cu"]
+    cfg = make_project(tmp_path, """
+phases:
+  pcb:
+    deps: []
+    checks:
+      - {check: board_stackup, pcb: board.kicad_pcb, from: design.board, require: [copper_layers, max_outline_mm],
+         gnd_plane_layer: In1.Cu, gnd_plane_min_layers: 4, split_plane_layer: null, top_side_only: true}
+  rel:
+    deps: []
+    checks:
+      - {check: jlcpcb_package, dir: jlcpcb, inner_layers: auto, pcb: board.kicad_pcb}
+""", extra="design:\n  board: {copper_layers: [2, 4], max_outline_mm: [40, 25]}\n")
+    layers = " ".join(f'({i} "{n}" signal)' for i, n in enumerate(names))
+    (cfg.parent / "board.kicad_pcb").write_text(BOARD.format(layers=layers))
+    return cfg
+
+
+def test_two_layer_board_passes_the_general_board_and_package_rules(tmp_path):
+    import zipfile
+    cfg = board_project(tmp_path, 2)
+    e = engine(cfg)
+    ok, res = e.run_checks("pcb")
+    assert ok, [r.name for r in res if not r.ok]            # 2 of [2, 4] layers, no inner GND plane demanded
+    names = [r.name for r in res]
+    assert "copper layers: one of 2, 4" in names and not any("In1.Cu" in n for n in names)
+    (cfg.parent / "jlcpcb").mkdir()
+    with zipfile.ZipFile(cfg.parent / "jlcpcb" / "gerbers.zip", "w") as z:
+        for n in ("b-F_Cu.gtl", "b-B_Cu.gbl", "b-Edge_Cuts.gm1", "b.drl"):
+            z.writestr(n, "x")
+    _, res = e.run_checks("rel")
+    assert not any("gerbers contain inner layers" in r.name for r in res)   # none required for 2 layers
+    assert any(r.name == "gerbers contain drill file" and r.ok for r in res)
+
+
+def test_four_layer_board_needs_its_ground_plane_and_inner_gerbers(tmp_path):
+    import zipfile
+    cfg = board_project(tmp_path, 4)
+    e = engine(cfg)
+    ok, res = e.run_checks("pcb")
+    assert not ok and any("In1.Cu: only GND zone(s)" in r.name for r in res if not r.ok)
+    (cfg.parent / "jlcpcb").mkdir()
+    with zipfile.ZipFile(cfg.parent / "jlcpcb" / "gerbers.zip", "w") as z:
+        for n in ("b-F_Cu.gtl", "b-B_Cu.gbl", "b-Edge_Cuts.gm1", "b.drl"):
+            z.writestr(n, "x")
+    _, res = e.run_checks("rel")
+    assert any("gerbers contain inner layers In1/In2" in r.name and not r.ok for r in res)
+    # a board with 6 layers is outside the allowed counts
+    cfg6 = board_project(tmp_path / "six", 6) if (tmp_path / "six").mkdir() is None else None
+    _, res = engine(cfg6).run_checks("pcb")
+    assert any(r.name == "copper layers: one of 2, 4" and not r.ok for r in res)

@@ -1,0 +1,12 @@
+# Template of the `design:` block that `agentic-pcb init` writes into agentic-pcb.yaml for this profile.
+# null = to be set by a person from SPEC.md before `agentic-pcb start` (the run does not start without it).
+cost:
+  units: null            # batch size the per-unit cost is calculated for (SPEC section 8)
+  target: null           # target cost per finished unit, everything included
+  hard_limit: null       # the gate fails above this
+  currency: null         # e.g. CHF, USD, EUR; docs/cost_summary.json then has per_unit_<currency>
+board:
+  copper_layers: [2, 4]  # allowed layer counts; one number if the SPEC fixes it
+  max_outline_mm: [100, 100]
+jlcpcb:
+  max_extended: 15       # at most this many Extended part types
