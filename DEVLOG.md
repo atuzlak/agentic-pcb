@@ -87,3 +87,7 @@ Dated entries, newest last. Authors: Aleksandar Tuzlak, with Claude Code (Opus 5
 - The author rated 30 blind schematics (`bench/human_baseline/rating/`). Score v0.1 agrees only weakly (Spearman 0.34); the share of label-only pins agrees strongly (−0.86), wired ratio +0.66; grid, orientation and annotation style carry no signal. Details: `bench/human_baseline/rating/analysis_rater_A.md`.
 - bass-interface remains at the bottom on the axis that matters to the rater (wired ratio 0.0; lowest among large human designs 0.40).
 - Next: score v0.2 (wiring-centred, size-aware, style metrics out or minor), validated on a fresh blind set and more raters before any gate uses it.
+
+## 2026-12-18 — Score v0.2 failed its pre-registered validation
+- Set 2 (30 new + 5 repeats, blind): v0.2 Spearman 0.52 (CI 0.20–0.75) vs target 0.60; v0.1 0.24. Criterion not met; v0.2 not adopted for gates. Rater consistent on repeats (MAD 0.4). Details: `bench/human_baseline/rating/analysis_set2.md`.
+- Insight: framed, titled functional blocks make label-heavy MCU/connector sheets readable; the anti-pattern is small parts floating with labels and no block structure. v0.3 needs new metrics (label-only small parts, titled block frames) and a set 3.
