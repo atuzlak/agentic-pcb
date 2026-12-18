@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Schematic readability – blind rating</title>
+<style>
+  :root { --ink:#1d2330; --muted:#5b6475; --line:#d9dde5; --bg:#f6f7f9; --accent:#1f5fbf; --ok:#2e7d4f; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:var(--bg); }
+  header { position:sticky; top:0; z-index:5; background:#fff; border-bottom:1px solid var(--line); padding:10px 18px; display:flex; gap:18px; align-items:center; }
+  header h1 { font-size:16px; margin:0; font-weight:600; white-space:nowrap; }
+  .bar { flex:1; height:12px; background:#e7eaf0; border-radius:6px; overflow:hidden; min-width:120px; }
+  .bar > div { height:100%; background:var(--ok); width:0; transition:width .3s; }
+  .count { font-variant-numeric:tabular-nums; color:var(--muted); white-space:nowrap; }
+  .dots { display:flex; gap:3px; flex-wrap:wrap; max-width:520px; }
+  .dot { width:15px; height:15px; border-radius:3px; background:#e7eaf0; cursor:pointer; font-size:0; }
+  .dot.done { background:var(--ok); } .dot.cur { outline:2px solid var(--accent); outline-offset:1px; }
+  main { display:grid; grid-template-columns:1fr 360px; gap:0; height:calc(100vh - 53px); }
+  #viewer { overflow:auto; background:#e9ebef; position:relative; }
+  #viewer img { display:block; width:100%; height:auto; cursor:zoom-in; background:#fff; }
+  #viewer.zoom img { width:auto; max-width:none; cursor:zoom-out; }
+  .pages { position:sticky; top:0; z-index:2; display:flex; gap:6px; padding:8px 10px; background:rgba(233,235,239,.95); }
+  .pages button { border:1px solid var(--line); background:#fff; border-radius:6px; padding:4px 10px; cursor:pointer; }
+  .pages button.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .pages .hint { color:var(--muted); font-size:13px; align-self:center; margin-left:auto; }
+  aside { background:#fff; border-left:1px solid var(--line); padding:16px 18px; overflow:auto; }
+  aside h2 { font-size:15px; margin:0 0 6px; }
+  .q { color:var(--muted); font-size:13.5px; margin:0 0 12px; }
+  .scale { display:flex; flex-direction:column; gap:6px; margin-bottom:14px; }
+  .scale button { text-align:left; border:1px solid var(--line); background:#fff; border-radius:8px; padding:8px 10px; cursor:pointer; font:inherit; color:inherit; }
+  .scale button b { display:inline-block; width:22px; }
+  .scale button.on { border-color:var(--accent); background:#eaf1fc; box-shadow:inset 0 0 0 1px var(--accent); }
+  fieldset { border:1px solid var(--line); border-radius:8px; padding:8px 10px; margin:0 0 12px; }
+  legend { font-size:13px; color:var(--muted); padding:0 4px; }
+  label.chk { display:block; font-size:13.5px; padding:2px 0; cursor:pointer; }
+  textarea { width:100%; min-height:58px; border:1px solid var(--line); border-radius:8px; padding:6px 8px; font:inherit; font-size:13.5px; resize:vertical; }
+  .nav { display:flex; gap:8px; margin-top:10px; }
+  .nav button { flex:1; padding:9px; border-radius:8px; border:1px solid var(--line); background:#fff; cursor:pointer; font:inherit; }
+  .nav button.primary { background:var(--accent); color:#fff; border-color:var(--accent); font-weight:600; }
+  .nav button:disabled { opacity:.45; cursor:default; }
+  .keys { color:var(--muted); font-size:12.5px; margin-top:10px; }
+  .msg { font-size:13px; color:var(--ok); min-height:18px; margin-top:6px; }
+  #intro, #done { position:fixed; inset:0; background:rgba(29,35,48,.45); display:flex; align-items:center; justify-content:center; z-index:10; }
+  #intro .card, #done .card { background:#fff; border-radius:12px; max-width:620px; padding:22px 26px; box-shadow:0 10px 40px rgba(0,0,0,.2); }
+  #intro h2, #done h2 { margin-top:0; }
+  #intro button, #done button { padding:9px 18px; border-radius:8px; border:0; background:var(--accent); color:#fff; font:inherit; font-weight:600; cursor:pointer; }
+  .hidden { display:none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Schematic readability · blind rating</h1>
+  <div class="bar" aria-hidden="true"><div id="barfill"></div></div>
+  <span class="count" id="count">0 / 0 rated</span>
+  <div class="dots" id="dots"></div>
+</header>
+<main>
+  <section id="viewer">
+    <div class="pages" id="pages"></div>
+    <img id="img" alt="schematic page">
+  </section>
+  <aside>
+    <h2 id="title">Schematic</h2>
+    <p class="q">How easy is it for you to read and understand this schematic: could you follow the circuit and change it? Judge the drawing, not the circuit's design.</p>
+    <div class="scale" id="scale"></div>
+    <fieldset>
+      <legend>What makes it harder? (optional)</legend>
+      <div id="issues"></div>
+    </fieldset>
+    <textarea id="comment" placeholder="Comment (optional)"></textarea>
+    <div class="nav">
+      <button id="prev">← Back</button>
+      <button id="save" class="primary" disabled>Save &amp; next →</button>
+    </div>
+    <div class="msg" id="msg"></div>
+    <div class="keys">Keys: <b>1–5</b> rate · <b>Enter</b> save &amp; next · <b>←/→</b> previous/next · <b>Z</b> zoom · <b>P</b> next page. Click the drawing to zoom.</div>
+  </aside>
+</main>
+
+<div id="intro">
+  <div class="card">
+    <h2>Blind rating: 30 schematics</h2>
+    <p>These are real open-source KiCad designs from GitHub, in random order. You don't see their scores or names.</p>
+    <p>For each one, rate <b>how easy it is to read and understand</b>: could you follow the signals and change something without getting lost? Rate the drawing, not whether the circuit itself is good.</p>
+    <p>Some have 2–3 pages: look at all of them. About 30–60 seconds each is enough; go with your first impression. Ratings are saved after each one, so you can stop and continue later.</p>
+    <button id="start">Start</button>
+  </div>
+</div>
+<div id="done" class="hidden">
+  <div class="card">
+    <h2>All rated, thank you!</h2>
+    <p>The ratings are saved locally. You can still go back and change any rating.</p>
+    <button id="close">Close</button>
+  </div>
+</div>
+
+<script>
+const SCALE = [
+  [1, "Very hard: I can't follow the circuit"],
+  [2, "Hard: only with a lot of effort"],
+  [3, "OK: readable with some effort"],
+  [4, "Good: easy to follow"],
+  [5, "Excellent: I'd happily work on it"],
+];
+const ISSUES = [
+  ["wires", "messy or crossing wires"],
+  ["labels", "too many labels instead of wires"],
+  ["cramped", "cramped, overlapping text"],
+  ["structure", "no clear blocks or structure"],
+  ["flow", "signal flow hard to follow"],
+  ["sheets", "connections between sheets unclear"],
+  ["info", "missing values, names or notes"],
+  ["other", "something else (comment)"],
+];
+let items = [], ratings = {}, cur = 0, page = 0, sel = null, t0 = 0, viewed = new Set(), zoomed = false;
+const $ = id => document.getElementById(id);
+
+SCALE.forEach(([v, txt]) => {
+  const b = document.createElement("button");
+  b.innerHTML = `<b>${v}</b>${txt}`; b.dataset.v = v;
+  b.onclick = () => choose(v);
+  $("scale").appendChild(b);
+});
+ISSUES.forEach(([k, txt]) => {
+  const l = document.createElement("label"); l.className = "chk";
+  l.innerHTML = `<input type="checkbox" value="${k}"> ${txt}`;
+  $("issues").appendChild(l);
+});
+
+function choose(v) {
+  sel = v;
+  document.querySelectorAll("#scale button").forEach(b => b.classList.toggle("on", +b.dataset.v === v));
+  $("save").disabled = false;
+}
+function progress() {
+  const n = Object.keys(ratings).length;
+  $("count").textContent = `${n} / ${items.length} rated`;
+  $("barfill").style.width = (items.length ? 100 * n / items.length : 0) + "%";
+  $("dots").innerHTML = "";
+  items.forEach((it, i) => {
+    const d = document.createElement("div");
+    d.className = "dot" + (ratings[it.id] ? " done" : "") + (i === cur ? " cur" : "");
+    d.title = it.id + (ratings[it.id] ? " (rated)" : "");
+    d.onclick = () => show(i);
+    $("dots").appendChild(d);
+  });
+}
+function showPage(p) {
+  const it = items[cur]; page = p; viewed.add(p + 1);
+  $("img").src = "/img/" + it.pages[p];
+  document.querySelectorAll("#pages button").forEach((b, i) => b.classList.toggle("on", i === p));
+  $("viewer").scrollTop = 0;
+}
+function show(i) {
+  cur = Math.max(0, Math.min(items.length - 1, i));
+  const it = items[cur], r = ratings[it.id];
+  $("title").textContent = `Schematic ${cur + 1} of ${items.length}` + (it.pages.length > 1 ? ` · ${it.pages.length} pages` : "");
+  $("pages").innerHTML = "";
+  it.pages.forEach((_, p) => {
+    const b = document.createElement("button");
+    b.textContent = `Page ${p + 1}`; b.onclick = () => showPage(p);
+    $("pages").appendChild(b);
+  });
+  const h = document.createElement("span"); h.className = "hint";
+  h.textContent = it.pages.length > 1 ? "look at all pages" : "click to zoom";
+  $("pages").appendChild(h);
+  sel = null; viewed = new Set(); zoomed = false; $("viewer").classList.remove("zoom");
+  document.querySelectorAll("#scale button").forEach(b => b.classList.remove("on"));
+  document.querySelectorAll("#issues input").forEach(c => c.checked = r ? (r.issues || []).includes(c.value) : false);
+  $("comment").value = r ? (r.comment || "") : "";
+  if (r) choose(r.rating); else $("save").disabled = true;
+  $("prev").disabled = cur === 0;
+  $("msg").textContent = r ? "Already rated: you can change it." : "";
+  showPage(0); progress(); t0 = performance.now();
+}
+async function save() {
+  if (sel === null) return;
+  const it = items[cur];
+  const body = {
+    id: it.id, rating: sel,
+    issues: [...document.querySelectorAll("#issues input:checked")].map(c => c.value),
+    comment: $("comment").value, seconds: (performance.now() - t0) / 1000,
+    pages_viewed: [...viewed].sort(), zoomed,
+  };
+  const res = await fetch("/api/rate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!res.ok) { $("msg").textContent = "Saving failed: is the server still running?"; $("msg").style.color = "#b3261e"; return; }
+  ratings[it.id] = body;
+  const next = items.findIndex((x, i) => i > cur && !ratings[x.id]);
+  const any = items.findIndex(x => !ratings[x.id]);
+  if (next >= 0) show(next); else if (any >= 0) show(any); else { progress(); $("done").classList.remove("hidden"); }
+}
+$("save").onclick = save;
+$("prev").onclick = () => show(cur - 1);
+$("img").onclick = () => { zoomed = true; $("viewer").classList.toggle("zoom"); };
+$("start").onclick = () => $("intro").classList.add("hidden");
+$("close").onclick = () => $("done").classList.add("hidden");
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "TEXTAREA" || !$("intro").classList.contains("hidden")) return;
+  if (e.key >= "1" && e.key <= "5") choose(+e.key);
+  else if (e.key === "Enter") save();
+  else if (e.key === "ArrowLeft") show(cur - 1);
+  else if (e.key === "ArrowRight") show(cur + 1);
+  else if (e.key === "z" || e.key === "Z") { zoomed = true; $("viewer").classList.toggle("zoom"); }
+  else if (e.key === "p" || e.key === "P") showPage((page + 1) % items[cur].pages.length);
+});
+(async () => {
+  const d = await (await fetch("/api/items")).json();
+  items = d.items.filter(x => x.pages.length);
+  ratings = await (await fetch("/api/ratings")).json();
+  const first = items.findIndex(x => !ratings[x.id]);
+  if (Object.keys(ratings).length) $("intro").classList.add("hidden");
+  show(first >= 0 ? first : 0);
+})();
+</script>
+</body>
+</html>

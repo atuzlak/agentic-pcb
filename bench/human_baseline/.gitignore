@@ -3,3 +3,5 @@ hb.env
 logs/
 reference/
 BUNDLE_ID
+# rating images are third-party designs: local only
+rating/__pycache__/
