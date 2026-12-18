@@ -669,8 +669,12 @@ class SheetLayout:
             if d in (L, R):
                 # the lowest pin first: what hangs from it has free room below
                 pins = sorted(pins, key=lambda p: -s.pin_at(p)[1])
-            buses = self.rail_buses(s, pins, d) if len(pins) > 1 else {}
+            buses = self.rail_buses(s, pins, d) if len(pins) > 1 and not (pin_style and d[0]) else {}
             many = len([p for p in pins if p.net is not None]) > 1
+            # pin-mapped part: supply symbols stand clear of the signal names, staggered
+            reach = math.ceil(max([len(p.net.short) for p in pins if p.net is not None and p.net.rail is None]
+                                  or [0]) * CHAR) + 5
+            k_rail = 0
             for p in pins:
                 px, py = s.pin_at(p)
                 if p is entry:
@@ -683,6 +687,12 @@ class SheetLayout:
                 if p.net is None:                           # nothing to draw but the no-connect flag
                     if p.nc:
                         g.ncs.append(NoConn(px, py))
+                    continue
+                if pin_style and d[0] and p.net.rail is not None:
+                    n = reach + 4 * (k_rail % 3)
+                    k_rail += 1
+                    g.wire(px, py, px + n * d[0], py, p.net)
+                    self.power(g, px + n * d[0], py, p.net)
                     continue
                 if taps[p] and p.net is not None:          # feedback taps sit on a stub; the net goes on behind it
                     n = 2 * taps[p] + 1
