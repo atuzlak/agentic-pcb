@@ -10,10 +10,14 @@ benchmark.
 It generalises the workflow that produced **bass-interface** (github.com/atuzlak/bass-interface), a bass
 DI and USB audio interface designed by AI agents, built and measured.
 
-> **Status: pre-alpha.** The engine, the checks, the guards, the budget, the recorder and the agent
-> integrations exist and are tested (pytest), and the extracted checks reproduce the reference design's
-> results exactly ([docs/regression_bass_interface.md](docs/regression_bass_interface.md)).
-> **No agent run has gone end to end with agentic-pcb yet.** Licence: [Apache-2.0](LICENSE).
+> **Status: pre-alpha.** The engine, the checks, the guards, the budget, the recorder, the run driver and
+> the agent adapters exist and are tested (pytest), and the extracted checks reproduce the reference
+> design's results exactly ([docs/regression_bass_interface.md](docs/regression_bass_interface.md)).
+> The whole loop has run end to end **without a model**: the replay agent took the recorded files of
+> bass-interface v1 through all ten phases, with two injected failures and a budget pause
+> ([docs/replay.md](docs/replay.md)). **No run with a model has been started yet**; the adapters for real
+> agents are checked against documentation and installed packages only
+> ([docs/agent_adapters.md](docs/agent_adapters.md)). Licence: [Apache-2.0](LICENSE).
 
 ## How it works
 
@@ -44,7 +48,7 @@ More: [architecture](docs/architecture.md) · [related work](docs/related_work.m
 ## Install (development)
 
 ```sh
-python3 -m venv .venv && .venv/bin/pip install -e '.[dev,mcp]'
+python3 -m venv .venv && .venv/bin/pip install -e '.[dev,mcp]'   # add ,claude for Claude through the Agent SDK
 .venv/bin/agentic-pcb doctor          # KiCad 10+, ngspice, poppler, git, disk, write access
 .venv/bin/python -m pytest -q
 ```
@@ -54,9 +58,16 @@ Needs KiCad 10 or newer (`kicad-cli`), ngspice and poppler (`pdftoppm`) for the 
 ## Quick start
 
 ```sh
-agentic-pcb init my-board            # general profile (any device); --profile mixed-signal-audio for the audio reference
-cd my-board && $EDITOR SPEC.md
-agentic-pcb start                    # toolchain gate, freezes SPEC.md, records the run configuration
+agentic-pcb init my-board --git      # general profile (any device); --profile mixed-signal-audio for the audio reference
+cd my-board
+$EDITOR SPEC.md agentic-pcb.yaml     # the requirements; cost and board limits in the `design:` block
+
+# the whole loop unattended (work, checks, independent review, retries, commits; pauses at the budget cap)
+agentic-pcb run                      # dry run: the plan and every command; nothing is started
+agentic-pcb run --execute            # starts agent sessions; agents that call a model spend API credits
+
+# or step by step, with any agent or by hand
+agentic-pcb start                    # toolchain gate, freezes SPEC.md and the project file, records the configuration
 agentic-pcb ready                    # -> architecture
 agentic-pcb check architecture
 agentic-pcb review architecture      # dry run: prints the reviewer command; --execute starts it
@@ -144,14 +155,14 @@ the agent (and spends credits) only with `--execute`. Templates: `src/agentic_pc
 ## Repository
 
 ```
-src/agentic_pcb/   engine, checks, readability metrics, budget, recorder, launcher, MCP server
-profiles/          general (default, any small device) and mixed-signal-audio (bass-interface reference): phases, toolchain policy, spec template, limits schema, rules, prompts
-variants/          default, baseline-bass-interface, cross-vendor-review, low-cost, benchmark arms
+src/agentic_pcb/   engine, checks, readability metrics, redraw engine, budget, recorder, run driver, agent adapters, MCP server
+profiles/          general (default, any small device), mcu-board (draft, built on general), mixed-signal-audio (bass-interface reference): phases, toolchain policy, spec template, limits schema, rules, prompts
+variants/          default, low-cost, pilot, redraw, redraw-auto, cross-vendor-review, baseline and replay of bass-interface, benchmark arms
 agents/            role templates (the reviewer includes the visual schematic review)
 integrations/      Claude Code plugin; MCP notes
-bench/             benchmark plan (devices not chosen yet)
+bench/             benchmark: draft device specs (not chosen yet), replay manifest, Euler harness (not run), human-design baseline
 tests/             pytest; tests/regression compares against the reference design
-docs/              architecture, related work, readability, tracking, benchmark, baseline, regression
+docs/              architecture, agent adapters, replay, related work, readability, tracking, benchmark, baseline, regression
 ```
 
 Generated files go to `build/` (ignored by git).

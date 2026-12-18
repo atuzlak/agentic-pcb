@@ -91,7 +91,8 @@ hold for it. Add the model to the price table before such a run.
 ## Known gaps
 
 - `agentic-pcb review --execute` (a single review without the driver) still uses the older path that reads
-  only the `result:` key; for agents whose result is an event stream (opencode) use the driver.
+  only the `result:` key (usage is recorded for `claude` and `claude-sdk`); for agents whose result is an
+  event stream (codex, opencode) use the driver.
 - Sessions of two phases that run in parallel share one working copy; the commit of one attempt can
   contain unfinished files of the other phase. One clone per run is the unit of isolation, not per phase.
 - The Claude Code plugin's hooks (edit guard, tool-call log) are loaded only if the project's own settings

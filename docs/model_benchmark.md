@@ -197,4 +197,12 @@ ordinary lab equipment; bass-interface is the reference device.
 - Usage ingestion for Claude, Codex, Gemini and OpenTelemetry; the SQLite export has one row per run with
   cost per completed board.
 
-Missing: the run driver, the container images, the Slurm template, the judge, and the device specs.
+Since 2026-12-18 also: the run driver (`agentic-pcb run`, [architecture.md](architecture.md)) with adapters for
+Claude through the Agent SDK and for the headless CLIs ([agent_adapters.md](agent_adapters.md)); a replay agent
+that runs the whole loop without a model ([replay.md](replay.md)); five draft device specs (`bench/specs/`,
+not chosen yet); a Slurm array template with setup, image definition and collector for Euler
+(`bench/harness/`, files only, never submitted).
+
+Missing: a real agent run (none has been started), a first submission of the harness on Euler (and ETH's
+answer on unattended agent runs there), the container image with the pinned agent harnesses, the judge,
+and the user's choice of devices.

@@ -10,9 +10,9 @@ Living plan of agentic-pcb. The original plan (milestones M0–M4) is `docs/fram
 
 ## In progress (paused at the usage limit; resumed one agent at a time)
 - **Redraw engine, milestone 2:** netlist input for new designs, smaller sheets, tidy top sheet, small circuits at the pins of MCUs and codecs.
-- **Framework to the first end-to-end run:** run driver, replay test without model cost, device-type profiles on top of `general`, draft benchmark specs, Euler harness, engine in the schematic phase. Model runs go through the Agent SDK or the API (the plan's API credits cover these, not Claude Code).
+- **Framework to the first end-to-end run:** done 2026-12-18: run driver (`agentic-pcb run`), adapters (Claude through the Agent SDK, headless CLIs, replay), replay of bass-interface through the whole loop without a model ([replay.md](replay.md)), limits of the device from the project file, five draft benchmark specs (`bench/specs/`, the user decides), Euler harness as files (`bench/harness/`, never submitted). The redraw engine runs as a step of the schematic phase in the variant `redraw-auto` (tested on a small schematic, not yet in a run with a model). Device-type profiles can build on `general` (`extends`; `mcu-board` is the first, a draft); a spec's files are frozen at start and its simulation limits can gate the schematic phase. Open: the first real run with a model (the user's decision; variant `pilot`, command and estimate in the DEVLOG entry of 2026-12-18), then the first submission of the Euler harness.
 
-- **General profile (done 2026-12-18):** `profiles/general` is the default for `init`; its SPEC template has no device-type assumptions. Open: cost limits and layer count from the project/SPEC so the cost and stackup checks can gate it.
+- **General profile (done 2026-12-18):** `profiles/general` is the default for `init`; its SPEC template has no device-type assumptions. Cost limits, layer count, outline and Extended-part limit now come from the `design:` block of the project file and gate the run (`start` refuses while one is missing).
 
 ## Next
 1. **Proven sub-circuit library.** Blocks that are known to work, so agents reuse them instead of inventing them, with every AI agent (no training).

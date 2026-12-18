@@ -27,7 +27,10 @@ src/agentic_pcb/
   recorder.py       append-only JSONL event log per run
   tracking.py       run configuration, session-log / OTel ingestion, time statistics, summary, SQLite export
   budget.py         price table, usage normalisation, month ledger, per-provider caps
-  launcher.py       fresh headless sessions of the configured agent per role (dry run by default)
+  launcher.py       command and prompt of a fresh headless session of the configured agent per role
+  driver.py         run driver (`agentic-pcb run`): the whole loop unattended, parallel phases, pause and resume
+  adapters/         how the driver gets one session done: Agent SDK runner, headless CLIs, replay (no model)
+  poststeps.py      steps between a work session and its gate (the redraw step)
   guard.py          hook logic: never weaken a check, protect state/reviews, stop guard, prompt classes
   rules.py          AGENTS.md and CLAUDE.md from one source
   mcp_server.py     the same functions over MCP (official Python SDK, optional extra)
@@ -39,7 +42,7 @@ profiles/<name>/    phase graph, toolchain policy, spec template, limits schema,
 variants/           workflow variants (models per role, extra gates, budgets, reviewer vendor)
 agents/             role templates (architect, schematic, layout, ..., reviewer)
 integrations/       Claude Code plugin, MCP notes
-bench/              benchmark specs, harness and scoring (planned)
+bench/              human readability baseline, replay manifest, draft device specs, Euler harness (files, not run); scoring planned
 tests/              pytest; regression against the reference design
 build/              everything generated (ignored by git)
 ```
@@ -50,16 +53,22 @@ build/              everything generated (ignored by git)
 paths of the design files. `agentic-pcb init` writes one; `tests/fixtures/bass-interface/agentic-pcb.yaml`
 maps the reference design.
 
-**Profile** = what kind of board. `profiles/mixed-signal-audio/` defines the phase graph
-(`phases.yaml`), the toolchain policy, the spec template, the limits schema for simulations, profile rules
-and prompt fragments. Its phases and checks reproduce the bass-interface workflow exactly (architecture,
-schematic, pcb, firmware, jlcpcb, enclosure, docs, final, plus the round-1 phases).
+**Profile** = what kind of board: the phase graph (`phases.yaml`), the toolchain policy, the spec
+template, the limits schema for simulations, profile rules and prompt fragments. `profiles/general/` is the
+default and makes no device-type assumptions; the limits of the device come from the project file.
+A device-type profile can build on another (`extends: general` in its `profile.yaml`): it inherits the
+phases, files and rules and only holds what it adds (`add_checks` appends to a phase's checks, `checks`
+replaces them; its `rules.md` is rendered after the parent's). `profiles/mcu-board/` is the first one
+(a draft, not yet used for a design). `profiles/mixed-signal-audio/` stands alone: its phases and checks
+reproduce the bass-interface workflow exactly (architecture, schematic, pcb, firmware, jlcpcb, enclosure,
+docs, final, plus the round-1 phases).
 
 **Variant** = how the workflow runs: agent and model (and effort) per role, the reviewer's vendor and
 strictness, extra or removed gates per phase, check options, attempt limit, budgets, prompt fragments.
 Variants can `extend` each other. `baseline-bass-interface` reproduces the original gates; `default` adds
 the readability and hygiene gates and budget caps; `cross-vendor-review` has the reviewer run on another
-vendor's agent; `low-cost` uses cheaper models.
+vendor's agent; `low-cost` uses cheaper models; `pilot` is `low-cost` capped for a first real run;
+`redraw` and `redraw-auto` hold the schematic to an agreed circuit and let the redraw engine draw it.
 
 **Phase graph** (YAML):
 
@@ -118,6 +127,45 @@ Per tool the policy says `min` (hard floor), `outdated: warn|fail` and `optional
 `build/toolchain.json` and `build/toolchain.md` (installed, latest, source, status) and is recorded in the
 run configuration. **It never upgrades anything**; an outdated tool is a warning (or a failure where the
 profile says so) for the user to act on. `--offline` skips the lookups.
+
+## Run driver
+
+`agentic-pcb run` drives the loop above without a person or an orchestrating chat session. It prints the
+plan and every command by default; `--execute` starts sessions.
+
+```
+while phases are ready (independent ones in parallel, default 2):
+    work session of the phase's role        one fresh session through an adapter
+    gate checks                             fail: counts as an attempt, the failed checks go back to the role
+    review by a fresh session               the driver writes reviews/<phase>.md from its final message
+    FAIL: back to the role with the review  at most max_attempts attempts, then the phase is blocked
+    PASS: done (checks again, frozen files) one git commit per attempt and one per finished phase
+```
+
+- **Bounded.** A work session that leaves the gate failing is an attempt, like a failed review, so the
+  number of paid sessions per phase cannot exceed twice the attempt limit.
+- **Budget.** Before every session the run, month and provider caps are checked, and what is left is
+  handed to agents that can enforce it themselves (`--max-budget-usd`). At a cap the run stops with exit
+  code 3 and its state saved (per phase: stage and findings); `agentic-pcb resume` and `agentic-pcb run
+  --execute` continue without repeating a finished session.
+- **A session that did not run** (agent not installed, no credentials, rate limit before any token) stops
+  the run after one retry instead of using attempts. A review without a verdict line is never a pass.
+- **Blocked phases** do not stop phases that do not depend on them; the run ends with exit code 4.
+- **Adapters** ([agent_adapters.md](agent_adapters.md)): Claude through the Claude Agent SDK, the headless
+  CLIs of `launchers.yaml` with parsers for their usage output, and a replay agent that copies the recorded
+  files of a finished design, for testing the loop without a model ([replay.md](replay.md)).
+- **Limits of the device** come from the project file (`design:` block, read by checks with
+  `from: design.<key>`); `start` refuses while a required value is missing. The project file can also
+  add gates of the device to a phase (`gates: {<phase>: {add: [...]}}`, after the variant's, never
+  removing any) and name more files to freeze at start (`freeze:`); `init --spec-dir` fills both from a
+  prepared spec (its `spec/` files, its simulation limits).
+- **Steps between session and gate** (`driver.post_work` in the variant, `poststeps.py`). One exists:
+  `redraw` (variant `redraw-auto`) runs `agentic-pcb redraw` on the schematic the session left, writes the
+  netlist and ERC report of the session's drawing to `reference/`, and puts the redrawn sheets in place if
+  the engine accepts them and no readability score got lower. The gates then judge what is in the project.
+  A step that fails never stops the run; its reason goes to the next session if the gate fails.
+- Exit codes: 0 complete or target reached, 1 not started, 3 paused, 4 blocked, 5 error, 6 stopped by
+  `--max-sessions` or `--max-hours`.
 
 ## Agent-agnostic design
 
@@ -200,6 +248,7 @@ Results and limits: [milestone1_report.md](milestone1_report.md); why no existin
 | Readability metrics | No KiCad readability linter exists; ERC covers only a few aspects, mostly off by default ([related_work.md](related_work.md)). |
 | KiCad reader | kiutils and kicad-sch-api do not support KiCad 10; KiCad 10 has no schematic API. Read-only and small; writing stays with KiCad and MCP servers. |
 | Redraw engine | schematizer is the only open tool that places and wires from a netlist; tried on bass-interface, its output is not readable enough and is in the KiCad 9 format ([schematic_engine_survey.md](schematic_engine_survey.md)). KiCad still judges the result (netlist, ERC). |
+| Run driver | Workflow engines (Snakemake, Prefect, doit) run a graph but know nothing of attempts, verdicts, blocked phases or a budget pause, which already live in the gate engine; Harbor runs one agent per task in Docker (not available on Euler) and has no phase gates. About 350 lines on top of the engine; Slurm arrays stay the outer loop. |
 | Budget and ledger | Agent products report cost per session, not across sessions, agents and a month; caps per provider are needed for the benchmark. |
 | Session-log ingestion | Each agent has its own format; OpenTelemetry covers part of it and is used where available. |
 
@@ -213,4 +262,5 @@ CadQuery, poppler (rasterising), the MCP Python SDK, and the agents themselves.
 - The mirror transform is tested against KiCad; real mirrored symbols from other designs should be added
   to the tests.
 - The readability weights need calibration against human ratings.
-- No end-to-end run yet; the first one should use the `default` variant on a small spec within the budget.
+- No run with a model yet. The loop itself has run end to end with the replay agent ([replay.md](replay.md)).
+  The first real run should use the `pilot` variant on the smallest draft spec, within its cap.
