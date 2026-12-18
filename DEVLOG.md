@@ -53,3 +53,8 @@ Dated entries, newest last. Authors: Aleksandar Tuzlak, with Claude Code (Opus 5
 ## 2026-12-17 (later) — ngspice note, Euler result
 - ngspice 45.2: plain `v(node)` in an AC `.meas` gives the real part, not the magnitude; use `vdb()`, `vm()` or `mag()`. A batch deck needs `.save`, and with `.ac` and `.tran` in one deck the AC `.meas` results can go missing (found while building the Euler check kit). The bass-interface decks are not affected: all their AC measurements use `vdb()` or `mag()`. agentic-pcb's rules and SPICE gate must state this.
 - Euler: the author's account has public shares only, so it has CPUs but no GPUs (`srun --gpus=1` → "Invalid account or account/partition combination"). The check kit is in a separate local repo, `agentic-pcb-euler-check`.
+
+## 2026-12-18 — Euler CPU test passed
+- Compute job 25223637 (2026-12-17, during reduced capacity after the security maintenance): 35/35 PASS in 4 min 52 s on 4 cores. KiCad 10.0.9 and ngspice 44.2 run headless in Apptainer; Python 3.12 venv with kicad-splitplane works; Claude Code, Codex and Gemini CLIs install and start; compute nodes reach the APIs only through `eth_proxy`. Details and rules: `docs/euler.md`.
+- The plain-`v()` real-part pitfall is confirmed on ngspice 44.2 as well.
+- Next: the human-design baseline (readability check over open GitHub boards) as Slurm array jobs; the agentic-pcb package has to get onto Euler first (scp or the private GitHub repo).
