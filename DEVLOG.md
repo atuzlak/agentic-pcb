@@ -58,3 +58,7 @@ Dated entries, newest last. Authors: Aleksandar Tuzlak, with Claude Code (Opus 5
 - Compute job 25223637 (2026-12-17, during reduced capacity after the security maintenance): 35/35 PASS in 4 min 52 s on 4 cores. KiCad 10.0.9 and ngspice 44.2 run headless in Apptainer; Python 3.12 venv with kicad-splitplane works; Claude Code, Codex and Gemini CLIs install and start; compute nodes reach the APIs only through `eth_proxy`. Details and rules: `docs/euler.md`.
 - The plain-`v()` real-part pitfall is confirmed on ngspice 44.2 as well.
 - Next: the human-design baseline (readability check over open GitHub boards) as Slurm array jobs; the agentic-pcb package has to get onto Euler first (scp or the private GitHub repo).
+
+## 2026-12-18 — Open now, commercial option kept open
+- Decision by the author: agentic-pcb stays a free, open research project for now; whether anything commercial comes of it is decided after the first results (around summer 2027).
+- Consequences now: permissive licence (MIT or Apache-2.0), no AGPL dependencies (kicad-mcp-pro is AGPL: use it only as an optional external tool, never vendored or imported), a contributor agreement before accepting outside code, and no commercial use of Euler.
