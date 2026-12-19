@@ -40,6 +40,12 @@ each phase:  agent works ─> agentic-pcb check ─> independent review (fresh s
   the project file; JLCPCB with its assembly service is the default and has worked well so far. `scope:
   schematic` (or `pcb`, `release`) makes a project that stops there and is complete when that is done
   ([docs/manufacturing_and_scope.md](docs/manufacturing_and_scope.md)).
+- **Coarse or fine phases.** The `general-fine` profile splits the same work into eleven smaller gated
+  phases (requirements, architecture, parts, schematic, simulation, placement, routing, firmware, release,
+  docs, final), so a failure is caught earlier and a retry redoes less. The variant chooses per phase who
+  reviews: the strong reviewer, a cheaper one, or the gates alone ([docs/workflow_fine.md](docs/workflow_fine.md)).
+- **A public gallery.** Every finished board gets a page with its facts, costs and files; anyone can submit
+  theirs by pull request, and the gallery's CI re-checks ERC and DRC ([docs/gallery.md](docs/gallery.md)).
 - **Newest stable tools.** The first gate of a run compares installed versions with the latest stable
   releases and reports them; it never upgrades anything by itself.
 - **Budget.** Caps per run, per month and per provider; at a cap the run pauses with its state saved and
@@ -48,7 +54,8 @@ each phase:  agent works ─> agentic-pcb check ─> independent review (fresh s
   agent-log and OpenTelemetry ingestion, one SQLite table across runs ([docs/tracking.md](docs/tracking.md)).
 
 More: [architecture](docs/architecture.md) · [related work](docs/related_work.md) ·
-[model benchmark](docs/model_benchmark.md) · [DEVLOG](DEVLOG.md)
+[comparison with Copperhead](docs/related/copperhead.md) · [model benchmark](docs/model_benchmark.md) ·
+[DEVLOG](DEVLOG.md)
 
 ## Install (development)
 
@@ -167,9 +174,10 @@ profiles/          general (default, any small device), general-fine (general in
 variants/          default, low-cost, pilot, redraw, redraw-auto, cross-vendor-review, baseline and replay of bass-interface, benchmark arms
 agents/            role templates (the reviewer includes the visual schematic review)
 integrations/      Claude Code plugin; MCP notes
-bench/             benchmark: draft device specs (not chosen yet), replay manifest, Euler harness (not run), human-design baseline
+bench/             benchmark: device specs (01, the USB-C supply, was pilot-01's), replay manifest, Euler harness (not run), human-design baseline
 tests/             pytest; tests/regression compares against the reference design
-docs/              architecture, agent adapters, replay, related work, readability, tracking, benchmark, baseline, regression
+docs/              architecture, finer workflow, manufacturing and scope, gallery, related work (incl. Copperhead),
+                   agent adapters, replay, readability, tracking, benchmark, baseline, regression
 ```
 
 Generated files go to `build/` (ignored by git).
