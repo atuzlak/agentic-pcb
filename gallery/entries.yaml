@@ -15,8 +15,8 @@ site:
     step, attempt and cost is recorded. This page is generated from those records; nothing on it is typed in
     by hand except the facts marked as stated, each with its source.
 
-    **pilot-01** is the first run with models and is still in progress: its page shows the phases reached so
-    far and is rebuilt as the run goes on. **bass-(inter)face** was designed with the predecessor of
+    **pilot-01** is the first complete run with models: designed and released for ordering, not yet built or
+    measured. **bass-(inter)face** was designed with the predecessor of
     agentic-pcb, a workflow orchestrated by hand in Claude Code; it was built and measured, and it is
     described on its [project page](https://people.ee.ethz.ch/~atuzlak/ai-hardware/).
   author: "Aleksandar Tuzlak"
