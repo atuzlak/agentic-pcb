@@ -8,6 +8,7 @@ Living plan of agentic-pcb. The original plan (milestones M0–M4) is `docs/fram
 - **AI rater:** Opus, Sonnet and Haiku 5.5 do not rate readability like the human rater (0.14–0.25); not used as a judge.
 - **Redraw engine, milestone 1:** redraws a schematic readable and proves the same circuit; redrawn bass-interface pages rated better in 10 of 10.
 - **Board house and scope are choices** (2026-12-19): `design.fab` (JLCPCB by default, PCBWay, Aisler, Eurocircuits, generic; assembly by the house, by hand or none), `design.parts.source`, and `scope:` (schematic, pcb, release, full, single phases on or off). Phase `jlcpcb` renamed `release`, old name kept as an alias. JLCPCB projects keep their gates; every order package is now also compared with its board and schematic ([manufacturing_and_scope.md](manufacturing_and_scope.md)).
+- **Finer workflow** (2026-12-19, not yet run with a model): profile `general-fine` (requirements, architecture, parts, schematic, simulation, placement, routing, firmware, release, docs, final), a deterministic gate per new phase, and a review policy per phase in the variant (`pilot-fine`: a cheaper reviewer on the intermediate phases). Comparison plan and cost estimate: [workflow_fine.md](workflow_fine.md).
 
 ## In progress (paused at the usage limit; resumed one agent at a time)
 - **Redraw engine, milestone 2:** netlist input for new designs, smaller sheets, tidy top sheet, small circuits at the pins of MCUs and codecs.
@@ -26,6 +27,7 @@ Living plan of agentic-pcb. The original plan (milestones M0–M4) is `docs/fram
    - Measure: "with library vs. without" as a variant in the benchmark.
    - Start small: the 10–15 blocks the draft benchmark specs need.
 2. **Pilot run with a model** on the cheapest spec (cap about $20 of API credit), to measure real cost per phase.
+   - Then the same spec on both workflows: `pilot` (general) and `pilot-fine` (general-fine), fresh runs, measured on cost, attempts, failed attempts, person inputs, review findings, readability and time ([workflow_fine.md](workflow_fine.md)); the owner decides when.
 3. **Benchmark v0** (plan M2): chosen specs, variants, Euler.
 4. **Build and measure one new device** (plan M3).
 5. **Write-up** (plan M4): semester project / thesis, public results.

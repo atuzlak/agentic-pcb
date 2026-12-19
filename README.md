@@ -163,7 +163,7 @@ the agent (and spends credits) only with `--execute`. Templates: `src/agentic_pc
 
 ```
 src/agentic_pcb/   engine, checks, readability metrics, redraw engine, budget, recorder, run driver, agent adapters, MCP server
-profiles/          general (default, any small device), mcu-board (draft, built on general), mixed-signal-audio (bass-interface reference): phases, toolchain policy, spec template, limits schema, rules, prompts
+profiles/          general (default, any small device), general-fine (general in eleven smaller gated phases, docs/workflow_fine.md), mcu-board (draft, built on general), mixed-signal-audio (bass-interface reference): phases, toolchain policy, spec template, limits schema, rules, prompts
 variants/          default, low-cost, pilot, redraw, redraw-auto, cross-vendor-review, baseline and replay of bass-interface, benchmark arms
 agents/            role templates (the reviewer includes the visual schematic review)
 integrations/      Claude Code plugin; MCP notes
