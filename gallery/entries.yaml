@@ -6,7 +6,7 @@
 # Projects that are not on this machine are taken from the collection folder, or skipped with --skip-missing.
 
 site:
-  title: "agentic-pcb board gallery"
+  title: "agentic-pcb boards"          # the wordmark; the index shows the boards and nothing else
   lead: "Electronic boards designed by AI agents from a written specification, with the method, the cost and the outcome of every design."
   intro: |
     **agentic-pcb** is a workflow in which AI agents design a small electronic device from a written
@@ -31,15 +31,24 @@ entries:
 
   # Not an agentic-pcb run: the design that came before it. Phases, review results, the order package and the
   # cost estimate are read from the project's files. Everything else is stated here, each value with the
-  # published document it comes from. Pictures: only files of the public copy of the project.
+  # published document it comes from. The board is rendered from the KiCad files of the public copy.
   - slug: bass-interface
     kind: predecessor
     project: ~/bass-interface
     images_from: ~/bass-interface-public
+    render: true                         # the board is rendered like every other board, from the public KiCad files
+    paths: {pcb: hardware/bass-interface.kicad_pcb}
+    # cover: images/render_top_dark.jpg  # optional: another picture for the index instead of the render
     title: "bass-(inter)face prototype v1"
     description: "USB audio interface for electric bass: instrument input, two line outputs, headphone output, designed by AI agents from a written specification, built and measured."
     category: Audio
     repository: "https://github.com/atuzlak/bass-interface"
+    # "Download all (ZIP)" on the board's page: made from the public copy only (`images_from`), every file
+    # checked for private data first. Design, manufacturing and text documents; the large media stay out.
+    license: "CERN-OHL-S-2.0 (hardware), MIT (firmware and scripts), CC BY 4.0 (texts, pictures and data); see LICENSE.md"
+    download:
+      exclude: ["jlcpcb/inspection/*", "docs/figures/*"]          # renders of the Gerber layers, the workflow figure
+      note: "The complete project with photos, audio captures, the measurement data and the paper: https://github.com/atuzlak/bass-interface and https://doi.org/10.5281/zenodo.25204622"
     workflow:
       label: "predecessor workflow"
       note: "Not an agentic-pcb run. A Claude Code session followed the phase rules of the project's CLAUDE.md by hand: one agent per phase, automatic checks, an independent reviewer agent, at most five attempts per phase. agentic-pcb was written afterwards from this procedure."
@@ -94,19 +103,14 @@ entries:
         note: "733 million tokens processed, of which 3.7 million written; mostly the same project files, read again at every step."
       manufacturing:
         note: "Estimate made before the order, for the finished unit with enclosure, panels, knobs, shipping, Swiss import VAT and clearance."
-    images:
-      - {file: images/photo_front.jpg, kind: photo, caption: "The assembled board, top side (photo)"}
-      - {file: images/photo_back.jpg, kind: photo, caption: "The assembled board, bottom side (photo)"}
-      - {file: images/render_top_dark.jpg, kind: render, caption: "Render of the board, top side"}
-      - {file: images/render_bottom_dark.jpg, kind: render, caption: "Render of the board, bottom side"}
-      - {file: docs/figures/workflow.png, kind: figure, caption: "How the design was made: the loop of every phase, and the timeline of both design runs with the review results"}
+    # One line of links on the board's page: Specification · Reviews · Repository · the others · Data (JSON) ·
+    # Download all (ZIP).
+    # Photos of the built unit and the workflow figure are not shown for now (no `images:`).
     links:
-      - {label: "Paper: Can a current AI model design real hardware? (PDF)", url: "https://github.com/atuzlak/bass-interface/blob/main/paper/can-ai-design-hardware.pdf"}
-      - {label: "Paper and data on Zenodo (DOI 10.5281/zenodo.25204622)", url: "https://doi.org/10.5281/zenodo.25204622"}
-      - {label: "Project page with the measurements", url: "https://people.ee.ethz.ch/~atuzlak/ai-hardware/"}
-      - {label: "Specification (SPEC.md)", url: "https://github.com/atuzlak/bass-interface/blob/main/SPEC.md"}
-      - {label: "Reviews of every phase", url: "https://github.com/atuzlak/bass-interface/tree/main/reviews"}
-      - {label: "Design decisions (DECISIONS.md)", url: "https://github.com/atuzlak/bass-interface/blob/main/DECISIONS.md"}
+      - {label: "Specification", url: "https://github.com/atuzlak/bass-interface/blob/main/SPEC.md"}
+      - {label: "Reviews", url: "https://github.com/atuzlak/bass-interface/tree/main/reviews"}
+      - {label: "Paper", url: "https://doi.org/10.5281/zenodo.25204622"}
+      - {label: "Project page", url: "https://people.ee.ethz.ch/~atuzlak/ai-hardware/"}
     facts:
       - {group: "Measured on the built unit (expanded uncertainty, k = 2)", label: "Dynamic range, A-weighted", value: "98.108 ± 0.065 dB (left), 98.01 ± 0.12 dB (right)", source: "paper, README"}
       - {group: "Measured on the built unit (expanded uncertainty, k = 2)", label: "Noise floor, 20 Hz to 20 kHz", value: "−96.494 ± 0.064 dBFS (left), −96.523 ± 0.051 dBFS (right)", source: "paper, README"}

@@ -1,4 +1,5 @@
-/* agentic-pcb board gallery: sorting of the comparison table. Without JavaScript the table stays as built. */
+/* agentic-pcb boards: sorting of the comparison table, and a board render enlarged on a click.
+   Without JavaScript the table stays as built and a render opens as a picture. */
 (function () {
   "use strict";
   var table = document.querySelector("table[data-sortable]");
@@ -38,6 +39,27 @@
       heads.forEach(function (h) { h.removeAttribute("aria-sort"); });
       th.setAttribute("aria-sort", up ? "ascending" : "descending");
       rows.forEach(function (r) { body.appendChild(r); });
+    });
+  });
+})();
+
+(function () {
+  "use strict";
+  var links = document.querySelectorAll("a[data-zoom]");
+  if (!links.length || typeof HTMLDialogElement === "undefined") { return; }
+  var dialog = document.createElement("dialog");
+  var img = document.createElement("img");
+  dialog.className = "zoomed";
+  dialog.appendChild(img);
+  document.body.appendChild(dialog);
+  dialog.addEventListener("click", function () { dialog.close(); });
+  Array.prototype.forEach.call(links, function (a) {
+    a.addEventListener("click", function (ev) {
+      if (ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.button) { return; }   /* a new tab stays a new tab */
+      ev.preventDefault();
+      img.src = a.href;
+      img.alt = (a.querySelector("img") || {}).alt || "";
+      dialog.showModal();
     });
   });
 })();

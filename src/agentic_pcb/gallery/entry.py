@@ -6,8 +6,8 @@ agentic-pcb (the predecessor workflow) is described in the registry file with a 
 value, and its phases, reviews and unit cost are still read from its files (``snapshot_declared``).
 
 Everything here only reads the design project. Only whitelisted fields of the event log reach an entry
-(no session ids, process ids, error output, host data or prompt text), and every string is masked with
-``tracking.mask``.
+(no session ids, process ids, error output, host data or prompt text), and every string goes through
+``public``: paths inside the project become project-relative, the rest is masked with ``tracking.mask``.
 """
 from __future__ import annotations
 
@@ -41,7 +41,7 @@ KEY_CHECKS = {"erc": "ERC", "drc": "DRC", "schematic_readability": "Schematic re
               "jlcpcb_package": "JLCPCB package", "cost_summary": "Unit cost", "firmware": "Firmware"}
 DOC_MAX_BYTES = 400_000
 OVERRIDE_KEYS = ("title", "description", "category", "publish", "ordered", "built", "measured", "invoice",
-                 "repository", "links", "facts", "images", "render", "docs", "note")
+                 "repository", "links", "facts", "images", "cover", "render", "docs", "note", "license")
 
 
 class EntryError(ValueError):
@@ -52,6 +52,34 @@ class EntryError(ValueError):
 
 def now() -> str:
     return dt.datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def public(obj, *roots: Path | None):
+    """What may be published. A path inside one of the project folders ``roots`` becomes project-relative
+    (``<project>/build/erc.json`` -> ``build/erc.json``), so the place of the project on the machine does not
+    show; then ``tracking.mask`` (home folder, user name, host name)."""
+    home = str(Path.home())
+    forms = set()
+    for r in roots:
+        if r is None:
+            continue
+        for s in {str(r), str(Path(r).resolve())}:
+            forms.add(s)
+            if s.startswith(home + "/"):
+                forms.add("~" + s[len(home):])
+    pats = [re.compile(re.escape(f) + r"(/|(?![\w.-]))") for f in sorted(forms, key=len, reverse=True)]
+
+    def rel(v):
+        if isinstance(v, str):
+            for p in pats:
+                v = p.sub(lambda m: "" if m.group(1) else ".", v)
+            return v
+        if isinstance(v, dict):
+            return {rel(k): rel(x) for k, x in v.items()}
+        if isinstance(v, list):
+            return [rel(x) for x in v]
+        return v
+    return tracking.mask(rel(obj) if pats else obj)
 
 
 def collection_dir(explicit: str | Path | None = None) -> Path | None:
@@ -174,7 +202,7 @@ def project_meta(raw: dict, root: Path, overrides: dict | None = None, profile: 
     block = raw.get("gallery") if isinstance(raw.get("gallery"), dict) else {}
     meta = {"title": "", "description": "", "category": "", "publish": True, "ordered": False, "built": False,
             "measured": False, "invoice": None, "render": True, "docs": True, "links": [], "facts": [],
-            "images": [], "repository": "", "note": ""}
+            "images": [], "cover": "", "repository": "", "note": "", "license": ""}
     for src in (block, overrides or {}):
         for k, v in src.items():
             if k in meta and v is not None and v != "":
@@ -202,7 +230,10 @@ def init_block(root: Path, raw: dict, profile: str) -> str:
             "  # ordered: 2027-01-15\n"
             "  # built: false\n"
             "  # measured: false\n"
-            "  # invoice: {total: 41.20, currency: USD, units: 5, date: 2027-01-15, note: \"boards and parts\"}\n")
+            "  # invoice: {total: 41.20, currency: USD, units: 5, date: 2027-01-15, note: \"boards and parts\"}\n"
+            "  # Licence of the design files, stated in the download of the board (README.txt); choose one before\n"
+            "  # the board is published:\n"
+            "  # license: CERN-OHL-S-2.0\n")
 
 
 # ------------------------------------------------------------------ status
@@ -468,7 +499,7 @@ def snapshot_run(root: Path | None, dest: Path | None, project=None, overrides: 
         "schema": SCHEMA, "slug": slug or slugify(root.name), "generated": now(),
         "generator": f"agentic-pcb {__version__}",
         "title": meta["title"], "description": meta["description"], "category": meta["category"],
-        "publish": meta["publish"], "note": meta["note"],
+        "publish": meta["publish"], "note": meta["note"], "license": meta["license"] or None,
         "workflow": {"kind": "agentic-pcb", "label": f"agentic-pcb {cfg.get('agentic_pcb') or __version__}",
                      "version": cfg.get("agentic_pcb") or __version__,
                      "commit": (commit[:10] + ("-dirty" if commit.endswith("-dirty") else "")) if commit else None},
@@ -518,7 +549,7 @@ def snapshot_run(root: Path | None, dest: Path | None, project=None, overrides: 
 
     entry["cost_card"] = costs.cost_card(entry)
     if dest is None:
-        return tracking.mask(entry)
+        return public(entry, root)
 
     # ---- documents and pictures
     if meta["docs"]:
@@ -532,12 +563,12 @@ def snapshot_run(root: Path | None, dest: Path | None, project=None, overrides: 
             doc_texts[name] = text
             entry["docs"].insert(0 if kind == "spec" else len(entry["docs"]),
                                  {"file": name, "kind": kind, "title": title})
-    _write_docs(dest, doc_texts, entry)
+    _write_docs(dest, doc_texts, entry, root)
     paths = (project.paths if project else None) or raw.get("paths") or {}
     _pictures(entry, dest, root, meta, render,
               pcb=root / str(paths.get("pcb", "hardware/board.kicad_pcb")),
               sch=root / str(paths.get("schematic", "hardware/board.kicad_sch")))
-    return write_entry(entry, dest)
+    return write_entry(entry, dest, root)
 
 
 def _links(meta: dict) -> list[dict]:
@@ -550,10 +581,10 @@ def _links(meta: dict) -> list[dict]:
     return out
 
 
-def _write_docs(dest: Path, texts: dict, entry: dict) -> None:
+def _write_docs(dest: Path, texts: dict, entry: dict, root: Path | None = None) -> None:
     keep = []
     for d in entry["docs"]:
-        text = tracking.mask(texts.get(d["file"], ""))
+        text = public(texts.get(d["file"], ""), root)
         if not text.strip():
             continue
         if len(text.encode()) > DOC_MAX_BYTES:
@@ -615,8 +646,12 @@ def _pictures(entry: dict, dest: Path, root: Path, meta: dict, render: bool, pcb
         except OSError:
             continue
         old = cache.get(what) or {}
-        if old.get("sha") == sha and all((dest / i["file"]).is_file() for i in old.get("images", [])):
+        version = media.RENDER_VERSION if what == "pcb" else media.SCHEMATIC_VERSION
+        if old.get("sha") == sha and old.get("v") == version \
+                and all((dest / i["file"]).is_file() for i in old.get("images", [])):
             images.extend(old["images"])                 # the KiCad files did not change: keep the pictures
+            if old.get("board"):
+                entry["board"] = old["board"]
             new_cache[what] = old
             continue
         if not do_render:
@@ -624,15 +659,30 @@ def _pictures(entry: dict, dest: Path, root: Path, meta: dict, render: bool, pcb
             continue
         try:
             start = len(images)
+            size = {}
             if what == "pcb":
-                for side, f in media.render_board(src, img):
-                    add(f, f"render_{side}", f"Board, {side} side (KiCad 3D render)", src.name)
+                files, size = media.render_board(src, img)
+                for kind, f in files:
+                    add(f, kind, "Board, top side (KiCad 3D render)" if kind == "render_top"
+                        else entry.get("title") or "", src.name)
+                if size:
+                    entry["board"] = size
             else:
-                for sheet, f in media.export_schematic(src, img, mask=tracking.mask):
+                for sheet, f in media.export_schematic(src, img, mask=lambda t: public(t, root, src.parent)):
                     add(f, "schematic", f"Schematic: {sheet}", src.name)
-            new_cache[what] = {"sha": sha, "images": images[start:]}
+            new_cache[what] = {"sha": sha, "v": version, "images": images[start:], **({"board": size} if size else {})}
         except (media.MediaError, OSError) as ex:
             notes.append(f"{'board renders' if what == 'pcb' else 'schematic pages'} not made: {ex}")
+    if meta.get("cover"):                    # a picture named by hand takes the place of the render on the index
+        src = expand(meta["cover"], base)
+        try:
+            if not src.is_file():
+                raise media.MediaError("file not found")
+            out = media.fit_image(src, img / "cover_given", kind="cover")
+            images[:] = [i for i in images if i.get("kind") != "cover"]
+            add(out, "cover", entry.get("title") or "", Path(str(meta["cover"])).name)
+        except (media.MediaError, OSError, ValueError) as ex:
+            notes.append(f"cover {Path(str(meta['cover'])).name} left out: {ex}")
     (dest / ".cache.json").write_text(json.dumps(new_cache, indent=1) + "\n")
 
 
@@ -716,7 +766,7 @@ def snapshot_declared(spec: dict, dest: Path, base: Path | None = None, render: 
         "schema": SCHEMA, "slug": slugify(spec.get("slug") or (root.name if root else "board")),
         "generated": now(), "generator": f"agentic-pcb {__version__}",
         "title": meta["title"], "description": meta["description"], "category": meta["category"],
-        "publish": meta["publish"], "note": meta["note"],
+        "publish": meta["publish"], "note": meta["note"], "license": meta["license"] or None,
         "workflow": {"kind": str(spec.get("kind") or "predecessor"), "label": wf.get("label") or "predecessor workflow",
                      "version": wf.get("version"), "commit": None, "note": wf.get("note"), "source": wf.get("source")},
         "spec": {"profile": spec.get("profile"), "device": None, "level": None, "level_status": None, "covers": [],
@@ -753,14 +803,15 @@ def snapshot_declared(spec: dict, dest: Path, base: Path | None = None, render: 
               pcb=(images_from / paths["pcb"]) if images_from and paths.get("pcb") else None,
               sch=(images_from / paths["schematic"]) if images_from and paths.get("schematic") else None,
               images_from=images_from)
-    return write_entry(entry, dest)
+    return write_entry(entry, dest, root, images_from)
 
 
 # ------------------------------------------------------------------ entry folders
 
-def write_entry(entry: dict, dest: Path) -> dict:
-    """Write entry.json (masked) and remove pictures and documents of an earlier version that it no longer names."""
-    entry = tracking.mask(entry)
+def write_entry(entry: dict, dest: Path, *roots: Path | None) -> dict:
+    """Write entry.json (as ``public`` leaves it; ``roots`` are the project folders) and remove pictures and
+    documents of an earlier version that it no longer names."""
+    entry = public(entry, *roots)
     dest.mkdir(parents=True, exist_ok=True)
     keep = {i["file"] for i in entry["images"]} | {d["file"] for d in entry["docs"]}
     for sub in ("img", "docs"):
@@ -783,7 +834,7 @@ def load_entry(folder: Path) -> dict | None:
 
 def apply_overrides(entry: dict, over: dict) -> dict:
     """Registry values on top of an entry that was made elsewhere (the facts a tool cannot know)."""
-    for k in ("title", "description", "category", "note"):
+    for k in ("title", "description", "category", "note", "license"):
         if over.get(k):
             entry[k] = str(over[k])
     st = entry["status"]

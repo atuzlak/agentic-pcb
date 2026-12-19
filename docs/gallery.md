@@ -13,29 +13,114 @@ agentic-pcb costs                  # in a project: the cost card of that device 
 
 ## What a page shows
 
-Index: one card per board and a sortable comparison table (models, variant, status, attempts, design cost,
-active time, cost per unit, batch cost, total to the first batch). This table becomes the comparison view of
-the benchmark.
+| Page | Content |
+|---|---|
+| `index.html` | The boards and nothing else: each board as a 3D render of its top side, cut out of its background, standing directly on the page (no tile, frame, backdrop or shadow). The boards are small (four in a row on a desktop, three on a small one, two on a tablet, one on a phone) and drawn to one scale, see below. A click opens the board's page. The name appears on hover and keyboard focus, and as a small caption on touch screens. A board that has no PCB yet is its name in light text where the board will be; such boards come last, otherwise the order is that of the registry. |
+| `compare.html` | The sortable comparison table: models, variant, status, attempts, design cost, active time, cost per unit, batch cost, total to the first batch. This table becomes the comparison view of the benchmark. |
+| `about.html` | The introduction (`site.lead`, `site.intro`). |
+| `boards/<slug>/index.html` | One board, see below. |
 
-Detail page of a board:
+Every page has the same frame: the wordmark (`site.title`) top left, and one footer line: About · Compare ·
+GitHub · author. The page is one flat colour that follows the visitor's light or dark setting. There are no
+boxes, borders, panels or shadows anywhere on the site: text and pictures stand on the page.
 
-| Part | Content | From |
-|---|---|---|
-| Head | title, one-line purpose, category, workflow, status, phases done | project file, SPEC.md, run state |
-| Cost card | status ladder, design cost, manufacturing cost, total to the first working batch | see below |
-| Pictures | KiCad 3D render top and bottom, schematic pages (SVG), photos; a placeholder for a phase not reached | KiCad files, `images:` |
-| Phases, gates and reviews | status, attempts, results in order (e.g. FAIL → PASS), gate result, the reviewer's summary sentence, links to the full reviews | event log, `reviews/` |
-| Method | agentic-pcb version and commit, agent harness, profile, spec level, variant, limits, attempts allowed, budget cap, human inputs, model and effort per role | `run_start` event, variant |
-| Tokens and checks | tokens by class and model, gate runs, ERC, DRC, readability score | event log |
-| Files | SPEC.md, DECISIONS.md and every review as pages; links; the data of the page as JSON | project |
+The page of a board is one column and deliberately short:
+
+1. the board: the same cut-out render of the top side at a moderate size, centred (a click enlarges); one quiet
+   line instead while there is no PCB;
+2. the name and the one-line description;
+3. one plain list:
+
+   | Line | Content |
+   |---|---|
+   | Status | the highest step of the status ladder, with its date if one was stated; for a run in progress also the phases done |
+   | Models | the models of the run |
+   | Design cost | the API cost of the run; for a design that was not billed per use: "not billed" and the stated list-price equivalent |
+   | Manufacturing | cost per unit and for the batch (estimate of the project), and the invoice if the owner entered one |
+   | Design time | active time (gaps under 15 minutes between recorded events) and the time from first to last event |
+   | Attempts | tries of all phases, and how many failed the gate checks or the review |
+   | Workflow | agentic-pcb version and variant, or the name of the predecessor workflow |
+
+4. one line of links: Specification · Decisions · Reviews · Schematic · Repository · the links the registry
+   names · Data (JSON) · Download all (ZIP), see "The download of a board". Specification and Decisions are the
+   project's SPEC.md and DECISIONS.md as pages;
+   `reviews.html` lists every review (each attempt, with its verdict) and links the full text; `schematic.html`
+   shows the schematic sheets one under the other (SVG; a click opens the file). A link is left out when there
+   is nothing behind it. For a design whose documents are elsewhere, a registry link with the same label
+   (`Specification`, `Reviews`, …) takes that place.
+
+Everything else that was recorded (the status ladder with its rules, cost by role, model and phase, tokens, the
+phases with gates and review results, the method, stated facts with their sources) is not shown on the page: it
+is in the board's `entry.json`, which the page links as Data (JSON), and `agentic-pcb costs` prints the cost
+card. Photos and figures named with `images:` are kept in the entry but are not published for now.
 
 A value that was not recorded is shown as *not recorded*; a value that a later phase will produce is shown as
 *not yet*. The generator estimates nothing.
 
+**One scale for all boards.** With the render, the size of the board is recorded (`board` in `entry.json`: the
+outline in millimetres from `kicad-cli pcb export stats`, and what the picture shows, which is larger where
+connectors stand over the edge). The pages use it without saying so:
+
+- index: the largest board of the site fills a cell of 300 px; every other board is drawn to the same scale,
+  so a 38 × 24 mm supply looks small beside a 100 × 100 mm audio interface. A very small board stays 120 px
+  wide.
+- board page: the largest board is 520 px on its longer side, a smaller board smaller by the same scale but at
+  least 300 px wide; never wider than the page, and never higher than 60 % of the window.
+- a board whose size is not known (a `cover:` picture, a board file without an outline) is drawn like a
+  largest board.
+
+## The download of a board
+
+"Download all (ZIP)" at the end of the line of links is one archive, `boards/<slug>/<slug>.zip`, made at
+every build from the project folder:
+
+| In the archive (where it exists) | Never in it |
+|---|---|
+| `SPEC.md`, `spec/`, `DECISIONS.md`, `docs/`, `reviews/` | hidden files and folders (`.git`, `.agentic-pcb/`, …), the project file, the rules for the agents |
+| the KiCad project: `hardware/` (and the folders that `paths:` of the project file names) | `build/` and caches, KiCad backups, lock files and local settings (`*-backups/`, `*.lck`, `*.kicad_prl`, `fp-info-cache`) |
+| `sim/`, `firmware/` | session prompts, transcripts and run logs (`*.log`, `*.jsonl`, folders `sessions`, `transcripts`, `prompts`, `logs`) |
+| the manufacturing package `jlcpcb/` | links, and anything outside the project folder |
+| licence files (`LICENSE*`, `LICENSES/`, `COPYING*`, `NOTICE*`, `THIRD_PARTY*`) | photos, audio and video; pictures above 1 MB; a single file above 32 MB |
+| `entry.json` of the page, and a `README.txt` (name, content, origin, generator and date, licence) | |
+
+**Every file is checked before it goes in.** A text file is searched for home folder paths (`/home/…`,
+`/Users/…`, `C:\Users\…`, `~/…`), e-mail addresses, keys and tokens, account, organisation and session ids,
+and the user and host name of this machine; a file that is not text for the same strings in its bytes (a PDF
+also in its compressed parts); a ZIP inside, such as the Gerbers, file by file. Then:
+
+- a path that points into the project itself is made relative (`<project>/hardware/x` → `hardware/x`; in a
+  KiCad file `${KIPRJMOD}/…`, which still works; in a KiCad file a path to another place below a home folder is
+  cut down to its file name). The build report names these files;
+- a file that still holds such a string is **left out** and named in the build report with the kind of string
+  and its line (`LEFT OUT, private data: e-mail address (line 911): docs/…`). The string itself is not printed.
+  An archive that cannot be opened (`.tar.gz`, `.7z`) is left out as well. Nothing of this kind is published
+  as it is; to get such a file into the archive, change the file.
+
+After the build, the check of the finished site opens the archives again.
+
+Options, in the `gallery:` block or the registry entry:
+
+```yaml
+license: "CERN-OHL-S-2.0"             # stated in README.txt; without it: "Licence: not stated yet"
+download: false                       # no archive and no link
+download:
+  include: [enclosure]                # further top-level folders
+  exclude: ["jlcpcb/inspection/*"]    # paths that are left out
+  note: "The measurement data: https://…"      # a sentence for README.txt
+  from: ~/my-design-public            # kind: predecessor only, see below
+```
+
+The build report prints, for every board, the size of the archive and its number of files, the files that were
+changed or left out, and a reminder while no licence is stated. A design without a run log (`kind:
+predecessor`) is packed only from the folder that `download.from` or `images_from` names, the public copy of
+the project, never from its working folder; without such a folder it has no download. A board whose project is
+not on this machine has no download either.
+
 ## Cost card
 
-The same card on the page, in the comparison table and from `agentic-pcb costs [--json]` (reads only, writes
-nothing; the design numbers are those of `agentic-pcb summary`).
+The card is part of every entry (`cost_card` in `entry.json`). The board's page shows its main figures in the
+list above, the comparison table has them as columns, and `agentic-pcb costs [--json]` prints the whole card
+(reads only, writes nothing; the design numbers are those of `agentic-pcb summary`).
 
 1. **Design cost.** API cost in USD: total, by role, by model, by phase (failed attempts included) and the part
    spent in attempts that failed; sessions, attempts, wall and active time, human inputs.
@@ -72,9 +157,13 @@ gallery:
   # built: false
   # measured: false
   # invoice: {total: 41.20, currency: USD, units: 5, date: 2027-01-15, note: "boards and parts"}
-  # optional: images: [{file: docs/photos/top.jpg, kind: photo, caption: "Assembled board"}]
-  #           links: [{label: "Repository", url: "https://…"}]   render: false   docs: false
 ```
+
+Further keys that the block (and a registry entry) understands: `links: [{label: "Paper", url: "https://…"}]`
+(short labels: they form the line of links on the board's page), `repository: "https://…"`, `render: false`,
+`docs: false`, `cover: docs/photos/top.jpg` (another picture on the index instead of the render), `images:
+[{file: docs/photos/top.jpg, kind: photo, caption: "Assembled board"}]` (kept in the entry, not shown for now),
+and `license:` and `download:` (see "The download of a board").
 
 Whenever a phase is done and whenever the run pauses or ends, the driver writes the project's entry (one
 folder: `entry.json`, compressed pictures, copies of SPEC.md, DECISIONS.md and the reviews) into the
@@ -112,7 +201,7 @@ taken from the collection, otherwise the build stops (`--skip-missing` builds wi
 event log. Its phases, review results, order package and cost estimate are still read from its files; the
 models, times and amounts are stated in the registry, each with the published document it comes from, and the
 page shows them as stated facts with that source. Nothing is copied out of such a project; `images_from` names
-the folder its pictures may come from.
+the folder (its public copy) that the board file for the render and the files of the download come from.
 
 ## Rebuilding and options
 
@@ -123,22 +212,41 @@ agentic-pcb gallery build [--out build/gallery] [--registry gallery/entries.yaml
 
 - Reads the design projects only. KiCad runs on a temporary copy of the KiCad files, never inside a project,
   so a run in progress is not disturbed.
-- Renders: `kicad-cli pcb render` (top and bottom) and `kicad-cli sch export svg`. Photos and renders are
-  reduced to at most 1600 px and saved without metadata (needs Pillow: `pip install 'agentic-pcb[gallery]'`;
-  without it an image with EXIF data is refused). Schematic pages stay SVG.
+- Board renders: every board is shown by its top side only, rendered with the same settings, so that the
+  boards look alike: `kicad-cli pcb render --side top --quality high --background transparent --width 2000
+  --height 2000 --zoom 0.7` (orthogonal view from straight above; the zoom leaves room for connectors that
+  stand over the board edge). The high quality is ray traced and lays a soft shadow around the board. A
+  second, basic render of the same view has no shadow and gives the board's outline: everything outside it is
+  made transparent, the board itself opaque, and the picture is cropped to the board. Saved as WebP with
+  transparency: `board_top` (at most 1600 px, the board's page) and `cover` (at most 1200 px, the index).
+  This needs Pillow (`pip install 'agentic-pcb[gallery]'`). Ray tracing takes seconds for a small board and a
+  few minutes for a dense one; the renders are kept in the cache and made again only when the board file or
+  these settings (`RENDER_VERSION` in `gallery/media.py`) change. The size of the board in millimetres is
+  recorded with the render (`kicad-cli pcb export stats`).
+- `cover:` in the registry or the `gallery:` block names another picture for the index (a photo, say). It is
+  not used by default: the index shows the same kind of render for every board.
+- Schematic: `kicad-cli sch export svg --no-background-color`, one SVG per sheet, shown on `schematic.html`
+  directly on the page (in the dark setting the drawing's dark lines are turned light with a CSS filter).
+- Photos and figures (`images:`) are reduced to at most 1600 px and saved without metadata in the entry
+  (without Pillow an image with EXIF data is refused); the site does not show them for now.
 - The output folder is rebuilt from scratch; a folder that this command did not create is refused without
   `--force`. `<out>-cache/` keeps the entries between builds.
-- The site is plain HTML and CSS with one small script for sorting the table; no CDN, no external font, no
-  tracker, relative links only, light and dark, readable on a phone.
+- The site is plain HTML and CSS with one small script (sorting the table, enlarging a render); no CDN, no
+  external font, no tracker, relative links only, light and dark, readable on a phone.
 
 ## Privacy
 
 The site is meant to be public. Only whitelisted fields of the event log reach an entry (no session ids,
-process ids, error output, prompts or host data); every text is masked like `summary --public` (home folder,
-user name, host name); pictures lose their metadata. After every build the output is scanned for machine paths
-and the user and host name: a hit is printed as `PRIVATE DATA`, and the command exits with 1. The footer names
+process ids, error output, prompts or host data); a path inside the project is written project-relative
+(`build/erc.json`), and every text is masked like `summary --public` (home folder, user name, host name);
+pictures lose their metadata. After every build the output is scanned for machine paths (`/home/…`, and paths
+from the home folder, `~/…`) and the user and host name, and the download archives are opened and checked file
+by file: a hit is printed as `PRIVATE DATA`, and the command exits with 1. The footer names
 the author and two links (`site.author`, `site.home`, `site.repository`), nothing else. Copied documents
 (SPEC.md, DECISIONS.md, reviews) are the project's own text: read them before publishing, or set `docs: false`.
+
+The download of a board holds the project's own files. They are checked as described above, but a check for
+patterns does not read: look through an archive before the site goes online, and state a licence for it.
 
 ## Hosting (not automated: nothing here publishes)
 
@@ -156,6 +264,7 @@ The folder `build/gallery/` is the whole site. Two ways to put it online, both d
 
 Left out on purpose while there are two boards:
 
-- filters by category and other facets, and pages per category (the category is a plain label on the card);
+- filters by category and other facets, and pages per category (the category is a plain label in the comparison
+  table for now);
 - boards by other people: a submission flow, `gallery export` (pack an entry for sending) and `gallery check`
   (verify a received entry before it is listed).

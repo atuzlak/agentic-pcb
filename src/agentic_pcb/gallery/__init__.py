@@ -3,6 +3,7 @@
 * ``entry``   one self-contained folder per board, made from a project's event log, state and files
 * ``media``   KiCad renders and schematic pages (made on a copy of the project), photos without metadata
 * ``site``    the website: plain HTML and CSS, relative links only, nothing loaded from elsewhere
+* ``bundle``  the download of a board: one ZIP with its files, each checked for private data first
 * ``build``   (here) registry file + collection folders -> site
 
 ``agentic-pcb gallery build`` and ``agentic-pcb gallery add``; the run driver calls ``register`` at every
@@ -14,6 +15,7 @@ from pathlib import Path
 
 import yaml
 
+from . import bundle
 from .entry import (CATEGORIES, ENV, OVERRIDE_KEYS, EntryError, apply_overrides, collection_dir, expand,  # noqa: F401
                     init_block, load_entry, register, slugify, snapshot_declared, snapshot_run)
 from .site import SiteError, build_site, privacy_scan  # noqa: F401
@@ -56,8 +58,18 @@ def build(out: str | Path, registry: str | Path | None = None, collections: list
             if e:
                 found[e["slug"]] = (e, f)
     order, problems = [], []
+    sources: dict[str, dict] = {}            # per board: the folder its download is made from
+    for slug, (_, folder) in found.items():  # a board that a run registered: its project, if it is on this machine
+        try:
+            origin = Path((folder / ".origin").read_text(encoding="utf-8").strip())
+        except OSError:
+            continue
+        src = bundle.source({}, origin) if origin.is_absolute() else None
+        if src:
+            sources[slug] = src
     for spec in reg.get("entries") or []:
         slug = slugify(spec.get("slug") or Path(str(spec.get("project") or "board")).name)
+        sources.pop(slug, None)
         if spec.get("publish") is False:
             found.pop(slug, None)
             log(f"{slug}: publish is false, left out")
@@ -87,6 +99,9 @@ def build(out: str | Path, registry: str | Path | None = None, collections: list
                 continue
             problems.append(str(ex))
             continue
+        src = bundle.source(spec, root, base)
+        if src:
+            sources[slug] = src
         order.append(slug)
     if problems:
         for p in problems:
@@ -95,12 +110,17 @@ def build(out: str | Path, registry: str | Path | None = None, collections: list
         return 2
     rest = sorted((s for s in found if s not in order), key=lambda s: str(found[s][0].get("title", s)).lower())
     entries = [found[s] for s in order + rest if found[s][0].get("publish", True)]
-    stats = build_site(entries, out, site, force=force)
+    stats = build_site(entries, out, site, force=force, sources=sources)
     for e, _ in entries:
         st = e["status"]
         log(f"  {e['slug']}: {st['stage']}, {st['phases_done']} of {st['phases_total']} phases done, "
             f"{len(e.get('images') or [])} pictures, {len(e.get('docs') or [])} documents"
             + "".join(f"\n    note: {n}" for n in e.get("notes") or []))
+        if e["slug"] in stats["downloads"]:
+            for line in bundle.report(e["slug"], stats["downloads"][e["slug"]]):
+                log(line)
+        else:
+            log(f"  {e['slug']}: no download (switched off, or its files are not on this machine)")
     log(f"{stats['boards']} boards, {stats['files']} files, {stats['bytes'] / 1e6:.2f} MB -> {out / 'index.html'}")
     bad = privacy_scan(out)
     if bad:
