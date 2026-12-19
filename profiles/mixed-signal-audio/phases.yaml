@@ -35,6 +35,7 @@ phases:
       - {check: drc}
       - {check: schematic_parity}
       - {check: footprint_overlap}
+      - {check: models_3d}
       - {check: silkscreen_refs}
       - {check: silkscreen_legible}
       - {check: board_marking, text: [agentic-pcb]}

@@ -327,7 +327,7 @@ class Engine:
         st = phases[phase]
         st["status"] = "active"
         st["extra_attempts"] = int(st.get("extra_attempts", 0)) + 1    # the change gets its own attempt
-        for k in ("done_at", "last_verdict", "driver"):
+        for k in ("done_at", "last_verdict", "driver", "blocked_reason"):
             st.pop(k, None)
         reset = []
         for p in sorted(down):
