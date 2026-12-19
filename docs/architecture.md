@@ -60,8 +60,14 @@ A device-type profile can build on another (`extends: general` in its `profile.y
 phases, files and rules and only holds what it adds (`add_checks` appends to a phase's checks, `checks`
 replaces them; its `rules.md` is rendered after the parent's). `profiles/mcu-board/` is the first one
 (a draft, not yet used for a design). `profiles/mixed-signal-audio/` stands alone: its phases and checks
-reproduce the bass-interface workflow exactly (architecture, schematic, pcb, firmware, jlcpcb, enclosure,
-docs, final, plus the round-1 phases).
+reproduce the bass-interface workflow exactly (architecture, schematic, pcb, firmware, release, enclosure,
+docs, final, plus the round-1 phases). The manufacturing phase was called `jlcpcb` until 2026-12-19; the old
+name is an alias, and runs that began with it keep it. The board house, assembly mode and parts source
+(`design.fab`, `design.parts`) select the release checks, and `scope:` limits a project to part of the phase
+graph ([manufacturing_and_scope.md](manufacturing_and_scope.md)).
+
+In `phases.yaml` a check can apply only for some project values (`when: {fab.house: jlcpcb}`, `unless:`), a
+phase can have `aliases:`, and `profile.yaml` maps the scope levels to phases (`scope_levels`).
 
 **Variant** = how the workflow runs: agent and model (and effort) per role, the reviewer's vendor and
 strictness, extra or removed gates per phase, check options, attempt limit, budgets, prompt fragments.
@@ -90,7 +96,8 @@ phases:
 named PASS/FAIL results with details, writing only to `build/`. They were extracted from the bass-interface
 check script and generalised: files, toolchain, erc, drc, board_stackup, splitplane, ngspice, jlcpcb,
 script, firmware, enclosure_fit, cost_summary, decoupling, and new: **schematic_readability**,
-**project_hygiene**, **toolchain** (policy-driven version check). A crashing check is a failing check.
+**project_hygiene**, **toolchain** (policy-driven version check), **fab_package** and **package_agrees** (the
+order package of any house, and its agreement with the board and the schematic). A crashing check is a failing check.
 
 ## The loop and its gates
 

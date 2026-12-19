@@ -19,6 +19,11 @@ Agents must not choose parts from memory. Two sources are open to every Claude s
 
 - **Datasheets:** WebSearch and WebFetch are allowed in work and review sessions (`data/launchers.yaml`).
 
+The catalogue is the verified source when the project buys its parts from JLCPCB or LCSC (`design.parts.source`,
+the default with the JLCPCB house). With `mouser`, `digikey` or `any` the agent reads stock and price on the
+supplier's product page with WebFetch and cites the URL and the date, or marks the figure unverified
+([manufacturing_and_scope.md](manufacturing_and_scope.md)).
+
 The prompt fragment `parts-data` (in the default variant) tells the roles to cite the snapshot date and the
 datasheet, prefer parts with stock for at least ten boards, and mark anything they could not check as
 unverified. The reviewer may run `agentic-pcb parts` too, so it can check the claims.

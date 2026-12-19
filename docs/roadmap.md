@@ -7,6 +7,7 @@ Living plan of agentic-pcb. The original plan (milestones M0–M4) is `docs/fram
 - **Readability:** check and score; human baseline of 837 open KiCad designs on Euler; three pre-registered rating rounds (95 items); score v0.2 is an indicator, not a gate.
 - **AI rater:** Opus, Sonnet and Haiku 5.5 do not rate readability like the human rater (0.14–0.25); not used as a judge.
 - **Redraw engine, milestone 1:** redraws a schematic readable and proves the same circuit; redrawn bass-interface pages rated better in 10 of 10.
+- **Board house and scope are choices** (2026-12-19): `design.fab` (JLCPCB by default, PCBWay, Aisler, Eurocircuits, generic; assembly by the house, by hand or none), `design.parts.source`, and `scope:` (schematic, pcb, release, full, single phases on or off). Phase `jlcpcb` renamed `release`, old name kept as an alias. JLCPCB projects keep their gates; every order package is now also compared with its board and schematic ([manufacturing_and_scope.md](manufacturing_and_scope.md)).
 
 ## In progress (paused at the usage limit; resumed one agent at a time)
 - **Redraw engine, milestone 2:** netlist input for new designs, smaller sheets, tidy top sheet, small circuits at the pins of MCUs and codecs.

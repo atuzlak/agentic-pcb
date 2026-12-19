@@ -22,7 +22,7 @@ DI and USB audio interface designed by AI agents, built and measured.
 ## How it works
 
 ```
-SPEC.md ──> architecture ──> schematic ──> pcb ──> jlcpcb ──> docs ──> final
+SPEC.md ──> architecture ──> schematic ──> pcb ──> release ──> docs ──> final
                                   └──> firmware     └──> enclosure ──┘
 each phase:  agent works ─> agentic-pcb check ─> independent review (fresh session) ─> agentic-pcb done
 ```
@@ -35,6 +35,10 @@ each phase:  agent works ─> agentic-pcb check ─> independent review (fresh s
   reviewer judges the renders ([docs/schematic_readability.md](docs/schematic_readability.md)). The
   bass-interface schematic scores 43.5/100 ([baseline](docs/baseline_bass_interface.md)); the default
   gate is 80.
+- **Any board house, any part of the design.** The house, the assembly mode and the parts source are set in
+  the project file; JLCPCB with its assembly service is the default and has worked well so far. `scope:
+  schematic` (or `pcb`, `release`) makes a project that stops there and is complete when that is done
+  ([docs/manufacturing_and_scope.md](docs/manufacturing_and_scope.md)).
 - **Newest stable tools.** The first gate of a run compares installed versions with the latest stable
   releases and reports them; it never upgrades anything by itself.
 - **Budget.** Caps per run, per month and per provider; at a cap the run pauses with its state saved and
@@ -59,6 +63,7 @@ Needs KiCad 10 or newer (`kicad-cli`), ngspice and poppler (`pdftoppm`) for the 
 
 ```sh
 agentic-pcb init my-board --git      # general profile (any device); --profile mixed-signal-audio for the audio reference
+                                     # --scope schematic: only architecture and schematic
 cd my-board
 $EDITOR SPEC.md agentic-pcb.yaml     # the requirements; cost and board limits in the `design:` block
 

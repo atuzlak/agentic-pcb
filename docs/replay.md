@@ -20,7 +20,8 @@ kinds of session:
 - **Injected failures** come from the variant
   ([variants/replay-bass-interface.yaml](../variants/replay-bass-interface.yaml)): in the schematic phase
   the first attempt leaves out `docs/04_schematic_notes.md`, so the gate fails; in the jlcpcb phase the
-  first review says FAIL.
+  first review says FAIL. (The profiles call that phase `release` since 2026-12-19; the variant
+  `baseline-bass-interface` pins the old name `jlcpcb`, so the replay and its results keep it.)
 - **Cost** is synthetic: a fixed amount per session under the model name `local/replay-synthetic`, zero by
   default. A non-zero amount with a low cap shows the budget pause.
 

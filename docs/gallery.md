@@ -79,7 +79,7 @@ every build from the project folder:
 | `SPEC.md`, `spec/`, `DECISIONS.md`, `docs/`, `reviews/` | hidden files and folders (`.git`, `.agentic-pcb/`, …), the project file, the rules for the agents |
 | the KiCad project: `hardware/` (and the folders that `paths:` of the project file names) | `build/` and caches, KiCad backups, lock files and local settings (`*-backups/`, `*.lck`, `*.kicad_prl`, `fp-info-cache`) |
 | `sim/`, `firmware/` | session prompts, transcripts and run logs (`*.log`, `*.jsonl`, folders `sessions`, `transcripts`, `prompts`, `logs`) |
-| the manufacturing package `jlcpcb/` | links, and anything outside the project folder |
+| the manufacturing package (`jlcpcb/`, or the folder of the project's house) | links, and anything outside the project folder |
 | licence files (`LICENSE*`, `LICENSES/`, `COPYING*`, `NOTICE*`, `THIRD_PARTY*`) | photos, audio and video; pictures above 1 MB; a single file above 32 MB |
 | `entry.json` of the page, and a `README.txt` (name, content, origin, generator and date, licence) | |
 
@@ -130,8 +130,12 @@ list above, the comparison table has them as columns, and `agentic-pcb costs [--
    |---|---|
    | in progress | a run exists |
    | designed | every design phase passed its gate and review: `architecture`, `schematic`, `pcb`, `firmware`, `enclosure`, those the profile has (all phases if it has none of them) |
-   | production-ready | phases `jlcpcb` and `final` passed, and `jlcpcb/` holds `gerbers.zip`, `bom.csv`, `cpl.csv` and `stock_check.csv`. The date of the stock data is the newest value of the date column of the stock check (`checked_at`, `date`, …); without such a column it is *not recorded* |
+   | production-ready | phases `release` (`jlcpcb` in older runs) and `final` passed, and the order package holds what the house and assembly mode need: with JLCPCB assembly `gerbers.zip`, `bom.csv`, `cpl.csv` and `stock_check.csv`; with another house `gerbers.zip`, plus `bom.csv` unless `assembly: none`, plus `cpl.csv` for `assembly: house`. The date of the stock data is the newest value of the date column of the stock check (`checked_at`, `date`, …); without such a column it is *not recorded* |
    | ordered, built, measured | stated by the owner, as `true` or a date |
+
+   A project with `scope: schematic` has the steps in progress and **schematic done**; `scope: pcb` has in
+   progress, **layout done**, ordered, built, measured. Done means every phase of the scope passed
+   ([manufacturing_and_scope.md](manufacturing_and_scope.md)).
 
 3. **Manufacturing cost.** From `docs/cost_summary.json` (written in the docs phase): per unit and total at its
    quantity, its currency, its own items, and its `quantity_breaks` if it has any
