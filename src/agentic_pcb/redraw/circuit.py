@@ -138,7 +138,7 @@ def from_xml(path: Path) -> Circuit:
     for ref, comp in nl.components.items():
         own = {k: v for k, v in comp.fields.items() if k not in ("Footprint", "Datasheet", "Description")}
         blk = next((own[k] for k in BLOCK_FIELDS if own.get(k)), "")
-        c.parts[ref] = CPart(ref=ref, lib_id=comp.lib, value=comp.value, footprint=comp.footprint,
+        c.parts[ref] = CPart(ref=ref, lib_id=comp.lib.lstrip(":"), value=comp.value, footprint=comp.footprint,
                              datasheet=comp.fields.get("Datasheet", ""), description=comp.fields.get("Description", ""),
                              fields=own, flags=comp.flags, sheet=names.get(comp.sheet, ""), block=blk)
     for nname, nodes in nl.nets.items():

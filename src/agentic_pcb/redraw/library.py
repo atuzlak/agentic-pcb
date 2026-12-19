@@ -164,13 +164,14 @@ class SymbolLibs:
         return out
 
 
-def geometry(node: list) -> ksch.LibSymbol:
-    """Pins and outline of an embedded symbol; alternate body styles (De Morgan) are left out."""
+def geometry(node: list, style: int = 1) -> ksch.LibSymbol:
+    """Pins and outline of an embedded symbol in one body style; the other style (De Morgan) is
+    left out, so that no pin is there twice."""
     keep = []
     for c in node:
         if isinstance(c, list) and c and c[0] == "symbol":
             tail = str(c[1]).rsplit("_", 2)
-            if len(tail) == 3 and tail[2].isdigit() and int(tail[2]) > 1:
+            if len(tail) == 3 and tail[2].isdigit() and int(tail[2]) not in (0, style):
                 continue
         keep.append(c)
     return ksch.parse_lib_symbol(keep)

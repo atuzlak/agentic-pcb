@@ -408,7 +408,11 @@ def embedded_symbols(sch_root: Path) -> dict:
         libs = {str(n[1]): n for n in sx.children(ls, "symbol")} if ls else {}
         for n in sx.children(tree, "symbol"):
             lib_id = str(sx.value(n, "lib_id", ""))
-            node = libs.get(str(sx.value(n, "lib_name") or lib_id))
+            variant = str(sx.value(n, "lib_name") or "")
+            if variant and variant in libs and variant not in out:
+                # the drawing's own variant of a library symbol: KiCad's netlist names it without a library
+                out[variant] = sx.clone(libs[variant])
+            node = libs.get(variant or lib_id)
             if node is None or lib_id in out:
                 continue
             node = sx.clone(node)

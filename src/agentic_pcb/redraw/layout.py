@@ -142,7 +142,35 @@ class SheetLayout:
             text = ref if f.name == "Reference" else val
             if vis(f.name):
                 g.text_rect(f.x, f.y, text, f.just)
+        # other fields the drawing shows (a footprint, a part number): one line each below the value
+        last = s.fields[-1] if s.fields else None
+        fy = last.y + 1.0 if last else 0.0
+        for name, text, size in self.shown_fields(part):
+            if last is None:
+                break
+            f = FieldPos(name, last.x, fy + 0.85 * size, last.just)
+            fy += 1.7 * size
+            s.fields.append(f)
+            g.text_rect(f.x, f.y, text, f.just, size)
         return s
+
+    @staticmethod
+    def shown_fields(part: Part) -> list[tuple[str, str, float]]:
+        """Name, text and font size (1 = the default 1.27 mm) of the fields a part shows besides reference and value."""
+        out = []
+        for p in sx.children(part.raw, "property") if part.raw else []:
+            name, text = str(p[1]), str(p[2]) if len(p) > 2 else ""
+            eff = sx.first(p, "effects")
+            hidden = sx.value(p, "hide") == "yes" or bool(eff and sx.value(eff, "hide") == "yes")
+            if name not in ("Reference", "Value") and text.strip() and not hidden:
+                font = sx.first(eff, "font") if eff else None
+                size = sx.first(font, "size") if font else None
+                try:
+                    scale = float(size[1]) / 1.27 if size else 1.0
+                except (ValueError, IndexError):
+                    scale = 1.0
+                out.append((name, text, max(0.2, scale)))
+        return out
 
     def graphics(self, part: Part, rot: int, mirror: str):
         pts = [xform(x, y, rot, mirror) for x, y in part.body_mm] or [(0, 0)]

@@ -12,8 +12,8 @@ from pathlib import Path
 
 from ..kicad import netlist as knl
 from ..kicad import schematic as ksch
-from ..readability.metrics import SheetNet
-from . import sx
+from ..readability.metrics import SheetNet, key
+from . import library, sx
 from .model import GROUND_NAME, RAIL_NAME, Block, Design, Net, Part, Pin, Rail, SheetModel
 
 FLAG_VALUES = ("PWR_FLAG",)
@@ -155,17 +155,19 @@ def load(root_sch: Path, work: Path, netlist: knl.Netlist | None = None) -> Desi
             if sym.ref.startswith("#"):
                 design.warnings.append(f"{sym.ref} ({sym.lib_id}) is a virtual symbol and was left out")
                 continue
-            body = sym.lib.body.get(0, []) + sym.lib.body.get(sym.unit, [])
+            # the body style the symbol is placed in (a De Morgan symbol has its pins once per style)
+            style = sx.value(raw, "body_style") or sx.value(raw, "convert") or "1"
+            geo = library.geometry(lib_node, int(style) if str(style).isdigit() else 1)
+            body = geo.body.get(0, []) + geo.body.get(sym.unit, [])
             part = Part(ref=sym.ref, unit=sym.unit, lib_id=sym.lib_id, value=sym.value, raw=raw, body_mm=body,
                         sheet=sm, src_rot=int(sym.rot), src_mirror=sym.mirror, lib_fields=_lib_fields(lib_node),
                         units_total=sym.lib.unit_count, order=order)
-            placed = {num: (x, y) for num, _, x, y, _ in sym.pins()}
-            for lp in sym.lib.pins:
+            for lp in geo.pins:
                 if lp.unit not in (0, sym.unit) or lp.hidden:
                     continue
                 pin = Pin(part=part, number=lp.number, name=lp.name, lx=lp.x, ly=lp.y, angle=int(lp.angle),
                           etype=lp.etype)
-                x, y = placed[lp.number]
+                x, y = sym.to_sheet(lp.x, lp.y)
                 pin.nc = (round(x * 100), round(y * 100)) in ncs
                 nname = pin_net.get((sym.ref, lp.number))
                 if nname is not None and len(nl.nets[nname]) > 1:
@@ -236,6 +238,16 @@ def _flag_net(sn: SheetNet, sym, pin_net: dict, nl: knl.Netlist, path: str) -> s
             name = next((c for c in cands if c in nl.nets), None)
         if name:
             return name
+    # a power symbol whose pin is hidden (libraries from before KiCad 6) still connects where the pin is
+    for s in sn.sh.symbols:
+        if not s.is_power or s.value in FLAG_VALUES:
+            continue
+        for _, _, x, y, p in s.pins():
+            if not p.hidden:
+                continue
+            touching = [("w", j) for j in sn.ends.get(key(x, y), []) + sn.interior(x, y)] + list(sn.at_point.get(key(x, y), []))
+            if any(sn.uf.find(t) == root for t in touching):
+                return s.value
     return None
 
 

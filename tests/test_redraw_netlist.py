@@ -67,6 +67,7 @@ def test_library_resolves_extends_like_kicad(tmp_path):
     assert props["Footprint"] == "Pkg:SOT-23" and props["Description"] == "parent"    # empty or absent: inherited
     geo = library.geometry(node)
     assert sorted(p.number for p in geo.pins) == ["1", "2"]                          # alternate body style left out
+    assert [(p.number, p.x) for p in library.geometry(node, 2).pins] == [("1", -7.62)]     # or the other one, never both
     assert str(libs.get("mylib:BASE")[1]) == "mylib:BASE"
     assert libs.extra_files(system=[]) == {"mylib": tmp_path / "mylib.kicad_sym"}
     with pytest.raises(library.LibraryError):
@@ -234,3 +235,36 @@ def test_pin_mapped_part_has_its_small_circuits_at_the_pins(libs_installed, tmp_
     assert d["metrics"]["small_parts_label_only"][1] == 0
     assert d["metrics"]["pins_wired_to_part"][1] >= 12
     assert engine.redraw(src, tmp_path / "b").out_root.read_text() == res.out_root.read_text()     # deterministic
+
+
+def test_own_variant_of_a_library_symbol_is_found_by_its_name(tmp_path):
+    """KiCad's netlist names a symbol that the drawing keeps in its own variant without a library
+    (lib=""); the netlist path must find that variant among the embedded symbols."""
+    from agentic_pcb.redraw import engine
+    sym = lambda name: (f'(symbol "{name}" (property "Reference" "J" (at 0 0 0)) (property "Value" "X" (at 0 0 0)) '      # noqa: E731
+                        f'(symbol "{name.split(":")[-1]}_1_1" (pin passive line (at 0 0 0) (length 2.54) '
+                        '(name "A") (number "1"))))')
+    (tmp_path / "t.kicad_sch").write_text(
+        '(kicad_sch (version 20250114) (generator "test") (uuid "u") (paper "A4") '
+        f'(lib_symbols {sym("lib:X")} {sym("X_1")}) '
+        '(symbol (lib_id "lib:X") (at 10 10 0) (unit 1) (uuid "a") (property "Reference" "J1" (at 0 0 0))) '
+        '(symbol (lib_name "X_1") (lib_id "lib:X") (at 20 10 0) (unit 1) (uuid "b") (property "Reference" "J2" (at 0 0 0))))')
+    emb = engine.embedded_symbols(tmp_path / "t.kicad_sch")
+    assert set(emb) == {"lib:X", "X_1"}
+    libs = library.SymbolLibs([], emb, system=False)
+    assert str(libs.get("X_1")[1]) == "X_1"
+
+
+@pytest.mark.parametrize("demo, what", [
+    ("pic_programmer/pic_programmer.kicad_sch", "symbols with a second body style: every pin once"),
+    ("sonde xilinx/sonde xilinx.kicad_sch", "a PWR_FLAG on a power symbol whose pin is hidden"),
+])
+def test_kicad_demo_is_redrawn_identically(libs_installed, tmp_path, demo, what):
+    src = DEMO.parent.parent / demo
+    if not src.is_file():
+        pytest.skip("KiCad demo projects not installed")
+    from agentic_pcb.redraw import engine, proof
+    res = engine.redraw(src, tmp_path / "o")
+    assert res.equivalent, res.comparison.summary()
+    d = proof.prove(src, res, render=False)
+    assert d["ok"], (what, d["erc"]["new_errors"])
