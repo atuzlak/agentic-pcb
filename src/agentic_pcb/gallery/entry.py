@@ -29,7 +29,7 @@ from ..fab import settings as fab_settings
 from ..gates import review_summary
 from ..scope import label as scope_label
 from ..scope import parse as scope_parse
-from . import costs, media
+from . import boardfacts, costs, media
 
 SCHEMA = 1
 ENV = "AGENTIC_PCB_GALLERY"
@@ -46,7 +46,7 @@ KEY_CHECKS = {"erc": "ERC", "drc": "DRC", "schematic_readability": "Schematic re
               "package_agrees": "Package matches the board", "cost_summary": "Unit cost", "firmware": "Firmware"}
 DOC_MAX_BYTES = 400_000
 OVERRIDE_KEYS = ("title", "description", "category", "publish", "ordered", "built", "measured", "invoice",
-                 "repository", "links", "facts", "images", "cover", "render", "docs", "note", "license")
+                 "repository", "links", "facts", "images", "cover", "render", "docs", "note", "license", "power")
 
 
 class EntryError(ValueError):
@@ -207,7 +207,7 @@ def project_meta(raw: dict, root: Path, overrides: dict | None = None, profile: 
     block = raw.get("gallery") if isinstance(raw.get("gallery"), dict) else {}
     meta = {"title": "", "description": "", "category": "", "publish": True, "ordered": False, "built": False,
             "measured": False, "invoice": None, "render": True, "docs": True, "links": [], "facts": [],
-            "images": [], "cover": "", "repository": "", "note": "", "license": ""}
+            "images": [], "cover": "", "repository": "", "note": "", "license": "", "power": None}
     for src in (block, overrides or {}):
         for k, v in src.items():
             if k in meta and v is not None and v != "":
@@ -584,10 +584,22 @@ def snapshot_run(root: Path | None, dest: Path | None, project=None, overrides: 
                                  {"file": name, "kind": kind, "title": title})
     _write_docs(dest, doc_texts, entry, root)
     paths = (project.paths if project else None) or raw.get("paths") or {}
-    _pictures(entry, dest, root, meta, render,
-              pcb=root / str(paths.get("pcb", "hardware/board.kicad_pcb")),
-              sch=root / str(paths.get("schematic", "hardware/board.kicad_sch")))
+    pcb, sch = root / str(paths.get("pcb", "hardware/board.kicad_pcb")), root / str(paths.get("schematic",
+                                                                                           "hardware/board.kicad_sch"))
+    _pictures(entry, dest, root, meta, render, pcb=pcb, sch=sch)
+    _board_facts(entry, pcb, sch, meta.get("power"))
     return write_entry(entry, dest, root)
+
+
+def _board_facts(entry: dict, pcb: Path | None, sch: Path | None, stated=None) -> None:
+    """The facts of the board from its KiCad files (``boardfacts``), into the entry; a note if they cannot be read."""
+    try:
+        facts = boardfacts.compute(pcb, sch, stated)
+    except (OSError, ValueError, IndexError, TypeError) as ex:
+        entry.setdefault("notes", []).append(f"board facts not read: {type(ex).__name__}")
+        return
+    if facts:
+        entry["board_facts"] = facts
 
 
 def _links(meta: dict) -> list[dict]:
@@ -819,10 +831,11 @@ def snapshot_declared(spec: dict, dest: Path, base: Path | None = None, render: 
     images_from = expand(spec["images_from"], base).resolve() if spec.get("images_from") else root
     meta["render"] = bool(spec.get("render", False))
     paths = spec.get("paths") or {}
-    _pictures(entry, dest, images_from or dest, meta, render,
-              pcb=(images_from / paths["pcb"]) if images_from and paths.get("pcb") else None,
-              sch=(images_from / paths["schematic"]) if images_from and paths.get("schematic") else None,
-              images_from=images_from)
+    pcb = (images_from / paths["pcb"]) if images_from and paths.get("pcb") else None
+    sch = (images_from / paths["schematic"]) if images_from and paths.get("schematic") else None
+    _pictures(entry, dest, images_from or dest, meta, render, pcb=pcb, sch=sch, images_from=images_from)
+    # the facts of the board: its schematic, if the registry names none, is the one beside the board file
+    _board_facts(entry, pcb, sch or (pcb.with_suffix(".kicad_sch") if pcb else None), meta.get("power"))
     return write_entry(entry, dest, root, images_from)
 
 
@@ -872,6 +885,8 @@ def apply_overrides(entry: dict, over: dict) -> dict:
     entry["cost_card"] = costs.cost_card(entry)
     if over.get("facts"):
         entry["facts"] = list(over["facts"])
+    if over.get("power") and entry.get("board_facts"):
+        entry["board_facts"] = boardfacts.with_stated(entry["board_facts"], over["power"])
     extra = _links({"repository": over.get("repository"), "links": over.get("links")})
     have = {l["url"] for l in entry.get("links") or []}
     entry["links"] = (entry.get("links") or []) + [l for l in extra if l["url"] not in have]

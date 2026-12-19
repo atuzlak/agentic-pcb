@@ -472,7 +472,7 @@ def main(argv=None):
     add("parts", None, "read-only look-ups in a local JLCPCB parts catalogue: "
                        "`agentic-pcb parts search|show|info --help`")
     add("gallery", None, "website of the boards designed so far, built from recorded run data: "
-                         "`agentic-pcb gallery build|add|list --help`")
+                         "`agentic-pcb gallery build|add|list|export|check --help`")
     p = add("costs", cmd_costs, "cost card of this device: design cost, status ladder, manufacturing cost, "
                                 "total to the first working batch")
     p.add_argument("--json", action="store_true")

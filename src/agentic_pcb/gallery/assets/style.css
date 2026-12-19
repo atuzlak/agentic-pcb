@@ -105,6 +105,7 @@ dialog.zoomed img { display: block; width: 100%; height: 100%; object-fit: conta
 dl.plain { display: grid; grid-template-columns: 9.5rem minmax(0, 1fr); gap: 14px 28px; margin: 0 0 44px; }
 dl.plain dt { color: var(--ink-2); }
 dl.plain dd { margin: 0; overflow-wrap: anywhere; }
+.reported { margin: -28px 0 44px; }
 .linkline { margin: 0; color: var(--ink-3); line-height: 2; }
 .linkline a { white-space: nowrap; }
 .crumb { max-width: 44rem; margin: 40px auto 0; font-size: 0.9rem; }

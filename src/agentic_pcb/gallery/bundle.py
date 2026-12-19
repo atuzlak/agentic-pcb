@@ -102,6 +102,15 @@ _LOCAL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._%+-]{0,63}$")
 _DOMAIN = re.compile(r"([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,24})(?![A-Za-z0-9])")
 NO_PERSON = {"noreply", "no-reply", "git"}                      # addresses that are no person's
 NO_PERSON_DOMAINS = {"example.com", "example.org", "example.net", "users.noreply.github.com"}
+# user names that name no person: a CI runner or container (the check of a submission runs there as root, and
+# "root" is also a word of many texts)
+GENERIC_USERS = {"root", "runner", "ubuntu", "debian", "user", "admin", "kicad", "docker", "nobody", "builder", "ci"}
+
+
+def machine_tokens() -> list[tuple[str, str]]:
+    """The home folder, user name and host name of this machine (``tracking``), without a user name that names
+    no person."""
+    return [(a, b) for a, b in tracking._private_tokens() if not (b == "<user>" and a.lower() in GENERIC_USERS)]
 
 
 def _emails(text: str, strict: bool = False):
@@ -146,7 +155,7 @@ def findings(text: str, strict: bool = False) -> list[tuple[str, int]]:
         first[EMAIL] = pos
         break
     names = {"~": HOME_PATH, "<user>": "user name of this machine", "<host>": "host name of this machine"}
-    for token, name in tracking._private_tokens():
+    for token, name in machine_tokens():
         pos = text.find(token)
         if pos != -1:
             first[names[name]] = min(pos, first.get(names[name], pos))
@@ -435,10 +444,20 @@ def make(dest: Path, entry: dict, entry_json: str, root: Path, roots=(), include
             "skipped": skipped, "licence": licence or ""}
 
 
+def describe(path: Path) -> dict:
+    """What ``make`` reports, for an archive that was made before (that of a submission)."""
+    with zipfile.ZipFile(path) as z:
+        names = [i.filename for i in z.infolist() if not i.is_dir()]
+    return {"file": Path(path).name, "bytes": Path(path).stat().st_size, "files": len(names), "folders": {},
+            "cleaned": [], "left_out": [], "skipped": 0, "licence": "", "ready": True}
+
+
 def report(slug: str, r: dict, show: int = 12) -> list[str]:
     """The lines of the build report about one archive."""
     if r.get("error"):
         return [f"  {slug}: NO DOWNLOAD: {r['error']}"]
+    if r.get("ready"):
+        return [f"  {slug}: download {r['file']} of the submission, {r['bytes'] / 1e6:.2f} MB, {r['files']} files"]
     lines = [f"  {slug}: download {r['file']}, {r['bytes'] / 1e6:.2f} MB, {r['files']} files"
              + (f" (larger than {WARN_MB} MB)" if r["bytes"] > WARN_MB * 1e6 else "")]
     if not r.get("licence"):

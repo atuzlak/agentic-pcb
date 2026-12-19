@@ -4,10 +4,13 @@
 * ``media``   KiCad renders and schematic pages (made on a copy of the project), photos without metadata
 * ``site``    the website: plain HTML and CSS, relative links only, nothing loaded from elsewhere
 * ``bundle``  the download of a board: one ZIP with its files, each checked for private data first
-* ``build``   (here) registry file + collection folders -> site
+* ``boardfacts`` size, layers, parts, solder joints, rails, chips and connectors, from the KiCad files
+* ``submission`` boards from other people: ``gallery export`` writes a submission folder, ``gallery check``
+              validates it and re-runs ERC and DRC on its KiCad files
+* ``build``   (here) registry file + collection folders, or a folder of submissions -> site
 
-``agentic-pcb gallery build`` and ``agentic-pcb gallery add``; the run driver calls ``register`` at every
-milestone. Nothing is ever uploaded. See docs/gallery.md.
+``agentic-pcb gallery build|add|list|export|check``; the run driver calls ``register`` at every milestone. Nothing
+is ever uploaded. See docs/gallery.md.
 """
 from __future__ import annotations
 
@@ -15,7 +18,7 @@ from pathlib import Path
 
 import yaml
 
-from . import bundle
+from . import bundle, submission
 from .entry import (CATEGORIES, ENV, OVERRIDE_KEYS, EntryError, apply_overrides, collection_dir, expand,  # noqa: F401
                     init_block, load_entry, register, slugify, snapshot_declared, snapshot_run)
 from .site import SiteError, build_site, privacy_scan  # noqa: F401
@@ -30,12 +33,17 @@ def load_registry(path: str | Path) -> dict:
 
 def build(out: str | Path, registry: str | Path | None = None, collections: list | None = None,
           cache: str | Path | None = None, render: bool = True, site_url: str | None = None,
-          repo_url: str | None = None, skip_missing: bool = False, force: bool = False, log=print) -> int:
-    """Build the site into ``out`` from the registry file and the entry folders of the collections.
+          repo_url: str | None = None, skip_missing: bool = False, force: bool = False,
+          submissions: str | Path | None = None, verify: bool | str = "auto", log=print) -> int:
+    """Build the site into ``out`` from the registry file and the entry folders of the collections, or from a
+    folder of submissions.
 
     A registry entry with a ``project`` folder on this machine is read again from its recorded data, so a
     rebuild shows the phases that were finished since. Entries that runs registered in the collection are
-    added, with the registry's values on top where both name the same board. Returns the exit code."""
+    added, with the registry's values on top where both name the same board. With ``submissions`` every
+    subfolder is checked like ``gallery check`` (``verify``: True needs KiCad for ERC and DRC) and becomes a
+    board; the collection of this machine is not read then, and a registry entry without a project only orders
+    the boards (and may add what a tool cannot know). Returns the exit code."""
     out = Path(out)
     reg = load_registry(registry) if registry else {}
     base = Path(registry).resolve().parent if registry else Path.cwd()
@@ -47,7 +55,7 @@ def build(out: str | Path, registry: str | Path | None = None, collections: list
     cache = Path(cache) if cache else out.parent / (out.name + "-cache")
     found: dict[str, tuple[dict, Path]] = {}
     dirs = [Path(d).expanduser() for d in (collections or [])]
-    default = collection_dir()
+    default = collection_dir() if submissions is None else None      # a gallery of submissions is only those
     if default is not None and default not in dirs:
         dirs.insert(0, default)
     for d in dirs:
@@ -59,6 +67,22 @@ def build(out: str | Path, registry: str | Path | None = None, collections: list
                 found[e["slug"]] = (e, f)
     order, problems = [], []
     sources: dict[str, dict] = {}            # per board: the folder its download is made from
+    ready: dict[str, Path] = {}              # per board: the archive of its submission
+    if submissions is not None:
+        subs = Path(submissions)
+        if not subs.is_dir():
+            raise EntryError(f"{subs}: no folder of submissions")
+        for folder in sorted(f for f in subs.iterdir() if f.is_dir() and not f.name.startswith(".")):
+            res = submission.check(folder, kicad=verify, cache=cache / folder.name)
+            if not res["ok"]:
+                problems += [f"submission {folder.name}: {x}" for x in res["problems"]]
+                continue
+            for n in res["notes"]:
+                log(f"{folder.name}: {n}")
+            e = submission.load(folder, res)
+            found[e["slug"]] = (e, folder)
+            if (folder / f"{e['slug']}.zip").is_file():
+                ready[e["slug"]] = folder / f"{e['slug']}.zip"
     for slug, (_, folder) in found.items():  # a board that a run registered: its project, if it is on this machine
         try:
             origin = Path((folder / ".origin").read_text(encoding="utf-8").strip())
@@ -83,7 +107,8 @@ def build(out: str | Path, registry: str | Path | None = None, collections: list
                     found[slug] = (e, cache / slug)
                 elif slug in found:
                     found[slug] = (apply_overrides(found[slug][0], spec), found[slug][1])
-                    log(f"{slug}: its project folder is not on this machine, using the entry of the collection")
+                    if spec.get("project") or slug not in ready:
+                        log(f"{slug}: its project folder is not on this machine, using the entry of the collection")
                 else:
                     raise EntryError(f"{slug}: project folder not found and no entry in a collection")
             elif root is None or root.is_dir():
@@ -110,7 +135,7 @@ def build(out: str | Path, registry: str | Path | None = None, collections: list
         return 2
     rest = sorted((s for s in found if s not in order), key=lambda s: str(found[s][0].get("title", s)).lower())
     entries = [found[s] for s in order + rest if found[s][0].get("publish", True)]
-    stats = build_site(entries, out, site, force=force, sources=sources)
+    stats = build_site(entries, out, site, force=force, sources=sources, ready=ready)
     for e, _ in entries:
         st = e["status"]
         log(f"  {e['slug']}: {st['stage']}, {st['phases_done']} of {st['phases_total']} phases done, "

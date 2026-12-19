@@ -19,8 +19,8 @@ import re
 import shutil
 from pathlib import Path
 
-from .. import __version__, tracking
-from . import bundle, costs, markdown
+from .. import __version__
+from . import boardfacts, bundle, costs, markdown
 from .entry import NOT_RECORDED, now
 
 ASSETS = Path(__file__).resolve().parent / "assets"
@@ -28,7 +28,7 @@ MARKER = ".agentic-pcb-gallery"
 DEFAULT_SITE = {
     "title": "agentic-pcb",                 # the wordmark at the top of every page
     "lead": "Boards designed by AI agents with agentic-pcb, a gated and recorded workflow.",
-    "intro": "", "author": "", "home": "", "repository": "",
+    "intro": "", "author": "", "home": "", "repository": "", "submit": "",
 }
 HERO_KIND = "render_top"                         # the board itself, large at the top of its page
 SITE_KINDS = (HERO_KIND, "cover", "schematic")    # the pictures the site uses; photos and figures are not shown
@@ -172,6 +172,8 @@ def page(title: str, body: str, site: dict, depth: int, description: str = "", c
     foot = [f'<a href="{up}about.html">About</a>', f'<a href="{up}compare.html">Compare</a>']
     if site.get("repository"):
         foot.append(f'<a href="{esc(site["repository"])}">GitHub</a>')
+    if site.get("submit"):
+        foot.append(f'<a href="{esc(site["submit"])}">Submit a board</a>')
     if site.get("author"):
         a = esc(site["author"])
         foot.append(f'<a href="{esc(site["home"])}">{a}</a>' if site.get("home") else a)
@@ -296,7 +298,8 @@ done or layout done). Attempts count every try of a phase, including \
 tries that failed the gate checks or the review. Design cost is what the model calls of the run cost; active time \
 is the sum of the gaps between recorded events that are shorter than 15 minutes. Cost per unit and batch cost are \
 the project's own estimate, or the invoice where one was entered. Amounts in different currencies are shown side \
-by side and never converted.</p>
+by side and never converted.{' For a board submitted through GitHub these figures are reported by the submitter.'
+                         if any(e.get('submission') for e in entries) else ''}</p>
 </header>
 <section aria-label="Comparison">
 {compare_table(entries) if entries else '<p class="muted">No boards yet.</p>'}
@@ -391,15 +394,55 @@ def workflow_line(e: dict) -> str:
 
 
 def facts_list(e: dict) -> list[tuple[str, str]]:
-    """The one short list of a board's page. Everything else is in its entry.json."""
+    """The short list of how the board was made. Everything else is in its entry.json."""
     total, unknown, failed = attempts_total(e)
-    return [("Status", status_line(e)),
+    rows = [("Status", status_line(e)),
             ("Models", models_text(e) if (e.get("method") or {}).get("models") else not_yet(e)),
             ("Design cost", design_cost_line(e)),
             ("Manufacturing", manufacturing_line(e)),
             ("Design time", time_line(e)),
             ("Attempts", f"{attempts_text(e)}, {failed} failed"),
             ("Workflow", workflow_line(e))]
+    who = (e.get("submission") or {}).get("submitter") or {}
+    if who.get("name") or who.get("github"):
+        name = esc(who.get("name") or f"@{who['github']}")
+        url = who.get("homepage") or (f"https://github.com/{who['github']}" if who.get("github") else "")
+        rows.append(("Submitted by", f'<a href="{esc(url)}" rel="noopener">{name}</a>' if url else name))
+    return rows
+
+
+BOARD_LINES = (("board", "Board"), ("parts", "Parts"), ("power", "Power"), ("chips", "Chips"),
+               ("connectors", "Connectors"))
+
+
+def checks_line(e: dict) -> str:
+    """ERC and DRC of a submitted board, as the gallery re-ran them on its KiCad files."""
+    v = e.get("verified") or {}
+    if not v.get("kicad"):
+        return '<span class="nr">not re-checked (KiCad was not available when this page was made)</span>'
+    erc, drc = v.get("erc") or {}, v.get("drc")
+    ok = bool(erc.get("ok")) and (drc is None or bool(drc.get("ok")))
+    what = "ERC and DRC with schematic parity" if drc is not None else "ERC"
+    text = (mark("good" if ok else "bad", f"{what}: {'no errors' if ok else 'errors'}")
+            + f', <span title="{esc(str(v.get("date") or ""))}">verified (re-checked with KiCad {esc(str(v["kicad"]))})</span>')
+    off = list(erc.get("ignored_beyond_defaults") or []) + list((drc or {}).get("ignored_beyond_defaults") or [])
+    if off:
+        text += (f'; <span title="{esc(", ".join(off))}">the project switches off {len(off)} '
+                 f'rule{"s" if len(off) != 1 else ""} that KiCad checks by default</span>')
+    if drc is None:
+        text += "; no board file yet"
+    return text
+
+
+def board_rows(e: dict) -> list[tuple[str, str]]:
+    """What the board is, computed from its KiCad files (size, parts, power, chips, connectors), and for a
+    submitted board the result of ERC and DRC as the gallery re-ran them."""
+    f = e.get("board_facts") or {}
+    text = (f.get("text") or boardfacts.lines(f)) if f else {}
+    rows = [(label, esc(str(text[key]))) for key, label in BOARD_LINES if text.get(key)]
+    if e.get("submission"):
+        rows.append(("Checks", checks_line(e)))
+    return rows
 
 
 def reviews(e: dict) -> list[dict]:
@@ -447,13 +490,17 @@ def origin_lines(e: dict, site: dict) -> list[str]:
 
 
 def detail_page(e: dict, site: dict, download: dict | None = None, top: float = 0) -> str:
-    rows = "".join(f"<dt>{k}</dt><dd>{v}</dd>" for k, v in facts_list(e))
+    dl = lambda rows: "".join(f"<dt>{k}</dt><dd>{v}</dd>" for k, v in rows)  # noqa: E731
+    board = board_rows(e)
+    board = f'<dl class="plain board">{dl(board)}</dl>\n' if board else ""
+    said = ('<p class="small muted reported">Status, models, cost, time and attempts: reported by the submitter.</p>\n'
+            if e.get("submission") else "")
     body = f"""{hero(e, top)}
 <article class="sheet">
 <h1>{esc(e['title'])}</h1>
 <p class="lead">{esc(e.get('description') or '')}</p>
-<dl class="plain">{rows}</dl>
-<p class="linkline">{link_line(e, download)}</p>
+{board}<dl class="plain">{dl(facts_list(e))}</dl>
+{said}<p class="linkline">{link_line(e, download)}</p>
 </article>"""
     return page(f"{e['title']} · {site['title']}", body, site, 2, e.get("description") or "")
 
@@ -505,10 +552,11 @@ class SiteError(ValueError):
 
 
 def build_site(entries: list[tuple[dict, Path]], out: Path, site: dict | None = None, force: bool = False,
-               sources: dict | None = None) -> dict:
+               sources: dict | None = None, ready: dict | None = None) -> dict:
     """Write the site from (entry, entry folder) pairs. ``sources``: per slug, where the archive of the board's
-    files is made from (``bundle.source``); a board without one has no download. Returns counts, the size of
-    the output and what was done for each archive."""
+    files is made from (``bundle.source``); ``ready``: per slug, an archive that exists already (that of a
+    submission, checked file by file). A board with neither has no download. Returns counts, the size of the
+    output and what was done for each archive."""
     site = {**DEFAULT_SITE, **{k: v for k, v in (site or {}).items() if v is not None}}
     site.setdefault("generated", now())
     out = Path(out)
@@ -541,7 +589,12 @@ def build_site(entries: list[tuple[dict, Path]], out: Path, site: dict | None = 
                                                         encoding="utf-8")
         as_json = lambda: json.dumps(e, indent=1, ensure_ascii=False) + "\n"  # noqa: E731
         got = None
-        if (sources or {}).get(e["slug"]):
+        if (ready or {}).get(e["slug"]):
+            e["download"] = {"file": f"{e['slug']}.zip"}
+            shutil.copy2(ready[e["slug"]], dst / e["download"]["file"])
+            got = bundle.describe(dst / e["download"]["file"])
+            downloads[e["slug"]] = got
+        elif (sources or {}).get(e["slug"]):
             e["download"] = {"file": f"{e['slug']}.zip"}
             try:
                 got = bundle.make(dst / e["download"]["file"], e, as_json(), licence=str(e.get("license") or ""),
@@ -571,7 +624,7 @@ def privacy_scan(out: Path) -> list[str]:
     ``~/...``: paths on the site are project-relative), the user name or the host name, an e-mail address, a
     key or token, or an account, organisation or session id; and archives of the site with a file that must
     not be published (``bundle.check``, the same rules)."""
-    tokens = [a for a, _ in tracking._private_tokens()]
+    tokens = [a for a, _ in bundle.machine_tokens()]
     pats = [re.compile(r"/home/[A-Za-z0-9_.-]+"), re.compile(r"/Users/[A-Za-z0-9_.-]+"),
             re.compile(r"[A-Za-z]:\\\\?Users\\"), re.compile(r"(?<![\w/.~-])~/[A-Za-z0-9_.-]+")]
     bad = []
