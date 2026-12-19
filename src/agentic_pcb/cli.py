@@ -87,6 +87,12 @@ def cmd_review(a):
     from . import launcher
     e = _engine(a)
     a.phase = e.p.phase_key(a.phase)              # an old name (jlcpcb) works too
+    if a.role is None:                            # the variant's review policy (default: the role "reviewer")
+        a.role = e.p.review_role(a.phase)
+        if a.role is None:
+            print(f"phase '{a.phase}' has no review session (review policy of variant '{e.p.variant.name}': gates "
+                  f"only); `agentic-pcb done {a.phase}` accepts it when its checks pass")
+            return 0
     ok_budget, why = e.can_start_session()
     attempt = e.begin_attempt(a.phase, snapshot=a.execute)
     _, results = e.run_checks(a.phase)
@@ -94,7 +100,7 @@ def cmd_review(a):
     (e.p.build / "checks" / f"{a.phase}.txt").write_text(C.format_results(results, a.phase) + "\n")
     e.keep_attempt_artifacts(a.phase, attempt)
     prompt = launcher.review_prompt(e.p, a.phase)
-    plan = launcher.plan(e.p, a.role, a.phase, prompt)
+    plan = launcher.plan(e.p, a.role, a.phase, prompt, kind="review")
     prov_ok, prov_why = e.provider_allowed(plan.provider)
     if ok_budget and not prov_ok:
         ok_budget, why = False, prov_why
@@ -117,7 +123,7 @@ def cmd_review(a):
     out = e.review_path(a.phase)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(text.rstrip() + "\n")
-    print(f"review written to {out}; verdict: {e.record_verdict(a.phase)}")
+    print(f"review written to {out}; verdict: {e.record_verdict(a.phase, reviewer=a.role)}")
     return 0
 
 
@@ -446,7 +452,7 @@ def main(argv=None):
     p.add_argument("--offline", action="store_true", help="skip the latest-version lookups")
     p = add("review", cmd_review, "start the independent reviewer as a fresh headless session (dry run by default)")
     p.add_argument("phase")
-    p.add_argument("--role", default="reviewer")
+    p.add_argument("--role", help="reviewer role (default: the variant's review_policy for the phase, else reviewer)")
     p.add_argument("--execute", action="store_true", help="really start the agent (costs API usage)")
     p = add("run", cmd_run, "drive the whole loop unattended: work, check, independent review, retry, done, commit "
                             "(dry run by default)")
