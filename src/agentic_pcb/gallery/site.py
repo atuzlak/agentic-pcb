@@ -293,7 +293,7 @@ def compare_page(entries: list[dict], site: dict) -> str:
     body = f"""<header class="board-head">
 <h1>Compare</h1>
 <p class="small muted">One row per board; the columns sort. Status is the highest step reached on the ladder \
-in progress, designed, production-ready, ordered, built, measured (a project with a smaller scope ends at schematic \
+in progress, designed, ready to order, ordered, built, measured (a project with a smaller scope ends at schematic \
 done or layout done). Attempts count every try of a phase, including \
 tries that failed the gate checks or the review. Design cost is what the model calls of the run cost; active time \
 is the sum of the gaps between recorded events that are shorter than 15 minutes. Cost per unit and batch cost are \

@@ -862,6 +862,17 @@ def load_entry(folder: Path) -> dict | None:
     e = _read_json(folder / "entry.json")
     if not isinstance(e, dict) or e.get("schema") != SCHEMA or not e.get("slug"):
         return None
+    st = e.get("status")
+    if isinstance(st, dict):                       # step names of entries written before 2026-12-19
+        if isinstance(st.get("stage"), str):
+            st["stage"] = costs.step_name(st["stage"])
+        lad = st.get("ladder")
+        if isinstance(lad, dict):
+            if isinstance(lad.get("step"), str):
+                lad["step"] = costs.step_name(lad["step"])
+            for s in lad.get("steps") or []:
+                if isinstance(s, dict) and isinstance(s.get("name"), str):
+                    s["name"] = costs.step_name(s["name"])
     return e
 
 

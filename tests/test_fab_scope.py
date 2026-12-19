@@ -450,7 +450,7 @@ def test_the_ladder_of_a_scope():
     for name in ("release", "jlcpcb"):
         lad = costs.ladder(ph(architecture="done", schematic="done", pcb="done", **{name: "done"}, final="done"),
                            full, {}, {"level": "release"})
-        assert lad["step"] == "production-ready"
+        assert lad["step"] == "ready to order"
         assert lad["steps"][2]["rule"] == f"phases {name} and final passed; Gerbers and BOM are in the order package"
     assert costs.rank("schematic done") == costs.rank("designed") == 1
 

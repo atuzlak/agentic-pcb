@@ -13,7 +13,7 @@ Status ladder, lowest to highest; the card shows the highest step reached:
                         schematic, pcb, firmware; ``general-fine``: requirements, architecture, parts, schematic,
                         simulation, placement, routing, firmware). Phases listed after ``final`` were added after
                         the design (bass-interface: its round-1 phases) and do not count
-* **production-ready**  the phases ``release`` (``jlcpcb`` in runs that began before 2026-12-19) and ``final``
+* **ready to order**    the phases ``release`` (``jlcpcb`` in runs that began before 2026-12-19) and ``final``
                         passed and the order package holds the files the house and assembly mode need (JLCPCB
                         assembly: Gerbers, BOM, CPL and stock check; ``fab.package_files``)
 * **ordered**, **built**, **measured**   stated by the owner in the ``gallery:`` block, with a date
@@ -30,7 +30,13 @@ import json
 import re
 from pathlib import Path
 
-LADDER = ("in progress", "designed", "production-ready", "ordered", "built", "measured")
+LADDER = ("in progress", "designed", "ready to order", "ordered", "built", "measured")
+OLD_STEP_NAMES = {"production-ready": "ready to order"}   # name used until 2026-12-19
+
+
+def step_name(step: str) -> str:
+    """Current name of a ladder step (entries written before 2026-12-19 say production-ready)."""
+    return OLD_STEP_NAMES.get(step, step)
 SCOPE_STEP = {"schematic": "schematic done", "pcb": "layout done"}       # last step of a smaller scope
 RELEASE_PHASES = ("release", "jlcpcb")                                  # the manufacturing phase, old name second
 NOT_DESIGN = (*RELEASE_PHASES, "docs", "final")                         # the rest up to final is design
@@ -80,6 +86,7 @@ def package(root: Path | None, folder: str = "jlcpcb", need=None) -> dict | None
 
 def rank(step: str) -> int:
     """Position of a ladder step, for sorting (the last step of a smaller scope ranks with 'designed')."""
+    step = step_name(step)
     return LADDER.index(step) if step in LADDER else 1 if step in SCOPE_STEP.values() else 0
 
 
@@ -119,7 +126,7 @@ def ladder(phases: list[dict], pkg: dict | None, flags: dict, scope: dict | None
         {"name": "in progress", "reached": True, "date": None, "rule": "a run exists"},
         {"name": "designed", "reached": designed, "date": None,
          "rule": "every design phase passed its gate and review (" + ", ".join(design) + ")"},
-        {"name": "production-ready", "reached": ready, "date": None,
+        {"name": "ready to order", "reached": ready, "date": None,
          "rule": f"phases {rel} and final passed; {_and(labels)} are in the order package",
          "detail": ("stock data of " + pkg["stock_snapshot"] if ready and pkg.get("stock_snapshot") else
                     "date of the stock data not recorded" if ready and "stock check" in labels else
@@ -288,7 +295,7 @@ def format_card(entry: dict) -> str:
          + (f"; scope: {sc}" if sc and sc != "full" else "") + ")"]
     for s in st["steps"]:
         L.append(f"  [{'x' if s['reached'] else ' '}] {s['name']:17}" + (f" {s['date']}" if s.get("date") else "")
-                 + (f"  ({s['detail']})" if s.get("detail") and s["name"] == "production-ready" else ""))
+                 + (f"  ({s['detail']})" if s.get("detail") and s["name"] == "ready to order" else ""))
     L += ["", "Design cost", f"  {'API cost' if d.get('billed') is not False else 'Not billed':19} {_usd(d['api_usd'])}"
           + (f"  ({d['label']})" if d.get("billed") is False else "")
           + (f"  ({d['note']})" if d.get("note") else "")]

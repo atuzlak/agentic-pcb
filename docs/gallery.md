@@ -139,7 +139,7 @@ list above, the comparison table has them as columns, and `agentic-pcb costs [--
    |---|---|
    | in progress | a run exists |
    | designed | every design phase passed its gate and review: the run's phases up to its final review, without the release phase and `docs` (`general`: architecture, schematic, pcb, firmware; `general-fine`: requirements, architecture, parts, schematic, simulation, placement, routing, firmware; phases listed after `final`, such as bass-interface's round-1 phases, do not count) |
-   | production-ready | phases `release` (`jlcpcb` in older runs) and `final` passed, and the order package holds what the house and assembly mode need: with JLCPCB assembly `gerbers.zip`, `bom.csv`, `cpl.csv` and `stock_check.csv`; with another house `gerbers.zip`, plus `bom.csv` unless `assembly: none`, plus `cpl.csv` for `assembly: house`. The date of the stock data is the newest value of the date column of the stock check (`checked_at`, `date`, …); without such a column it is *not recorded* |
+   | ready to order (called production-ready until 2026-12-19) | phases `release` (`jlcpcb` in older runs) and `final` passed, and the order package holds what the house and assembly mode need: with JLCPCB assembly `gerbers.zip`, `bom.csv`, `cpl.csv` and `stock_check.csv`; with another house `gerbers.zip`, plus `bom.csv` unless `assembly: none`, plus `cpl.csv` for `assembly: house`. The date of the stock data is the newest value of the date column of the stock check (`checked_at`, `date`, …); without such a column it is *not recorded* |
    | ordered, built, measured | stated by the owner, as `true` or a date |
 
    A project with `scope: schematic` has the steps in progress and **schematic done**; `scope: pcb` has in

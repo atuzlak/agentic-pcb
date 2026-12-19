@@ -157,9 +157,9 @@ def test_status_ladder_rules():
     assert lad["step"] == "designed"
     assert "missing in the order package: stock check" in lad["steps"][2]["detail"]
     assert step(done, None) == "designed"
-    # ... and with the whole package: production-ready, with the date of the stock data
+    # ... and with the whole package: ready to order, with the date of the stock data
     lad = costs.ladder(done, FULL, {})
-    assert lad["step"] == "production-ready" and lad["steps"][2]["detail"] == "stock data of 2027-01-09"
+    assert lad["step"] == "ready to order" and lad["steps"][2]["detail"] == "stock data of 2027-01-09"
     assert costs.ladder(done, {**FULL, "stock_snapshot": None}, {})["steps"][2]["detail"] \
         == "date of the stock data not recorded"
     # the last three steps are what the owner states, with a date where one is given
@@ -191,7 +191,7 @@ def test_design_phases_come_from_the_run_s_profile():
                                                                      "docs": "pending", "final": "pending"}),
                             FULL, {})["step"] == "in progress", open_phase
     assert costs.ladder(phases(**dict.fromkeys(FINE, "done") | {"release": "active"}), FULL, {})["step"] == "designed"
-    assert costs.ladder(phases(**dict.fromkeys(FINE, "done")), FULL, {})["step"] == "production-ready"
+    assert costs.ladder(phases(**dict.fromkeys(FINE, "done")), FULL, {})["step"] == "ready to order"
     # the general profile as before; phases listed after final (bass-interface's round 1) are no design phases
     assert costs.design_phases(["architecture", "schematic", "pcb", "firmware", "jlcpcb", "docs", "final"]) \
         == ["architecture", "schematic", "pcb", "firmware"]
@@ -312,7 +312,7 @@ def test_site_of_a_run_in_progress(tmp_path):
     site, code, log = build(tmp_path, [{"slug": "test-supply", "project": str(cfg.parent)}])
     assert code == 0, log
     done = text_of((site / "boards/test-supply/index.html").read_text())
-    assert "Status ✓ production-ready" in done and "phases done" not in done and "Attempts 9, 2 failed" in done
+    assert "Status ✓ ready to order" in done and "phases done" not in done and "Attempts 9, 2 failed" in done
     assert "Manufacturing CHF 6.20 per unit, CHF 31.00 for 5 units (estimate)" in done
 
 
@@ -596,7 +596,7 @@ def test_cost_card_of_a_finished_run(tmp_path, capsys):
     assert (d["attempts"], d["failed_attempts"], d["human_inputs"]) == (9, 2, 0)
     assert d["sessions"]["total"] == sessions
     # status: every phase passed and the order package is there
-    assert card["status"]["step"] == "production-ready"
+    assert card["status"]["step"] == "ready to order"
     ready = card["status"]["steps"][2]
     assert ready["reached"] and ready["detail"] == "stock data of 2027-01-09"
     # manufacturing: what docs/cost_summary.json says, nothing more
@@ -612,10 +612,10 @@ def test_cost_card_of_a_finished_run(tmp_path, capsys):
     # the command prints the same card
     assert main(["--config", str(cfg), "costs", "--json"]) == 0
     printed = json.loads(capsys.readouterr().out)
-    assert printed["design"]["api_usd"] == d["api_usd"] and printed["status"]["step"] == "production-ready"
+    assert printed["design"]["api_usd"] == d["api_usd"] and printed["status"]["step"] == "ready to order"
     assert main(["--config", str(cfg), "costs"]) == 0
     text = capsys.readouterr().out
-    assert "Status: production-ready" in text and "per unit            CHF 6.20" in text
+    assert "Status: ready to order" in text and "per unit            CHF 6.20" in text
     assert "at 20 units: CHF 3.40 per unit" in text and f"USD {sessions * USD:.2f} (design, API cost)" in text
 
     # the owner states the order and the invoice (registry): ladder, invoice and a total in one currency
@@ -629,7 +629,7 @@ def test_cost_card_of_a_finished_run(tmp_path, capsys):
     tot = entry["cost_card"]["total"]
     assert tot["sum"] == round(sessions * USD + 41.2, 2) and tot["currency"] == "USD" and not tot["note"]
     steps = {s_["name"]: (s_["reached"], s_.get("date")) for s_ in entry["status"]["ladder"]["steps"]}
-    assert steps["production-ready"] == (True, None) and steps["ordered"] == (True, "2027-01-15")
+    assert steps["ready to order"] == (True, None) and steps["ordered"] == (True, "2027-01-15")
     assert steps["built"][0] and not steps["measured"][0]
     assert entry["numbers"]["manufacturing"]["invoice"]["total"] == 41.2
     assert entry["cost_card"]["manufacturing"]["items"]["extended_part_fees"] == 3.0
@@ -670,7 +670,7 @@ def test_run_registers_its_entry_at_every_milestone(tmp_path, monkeypatch):
     e, res, out = run(cfg)
     assert res["status"] == "complete", out
     entry = gallery.load_entry(coll / "proj")
-    assert entry["status"]["complete"] and entry["status"]["stage"] == "production-ready"
+    assert entry["status"]["complete"] and entry["status"]["stage"] == "ready to order"
     assert not events(e, "gallery_error")
     # the site is built from the collection alone; the folder that names the project's place stays behind
     out_dir = tmp_path / "site"
@@ -853,7 +853,7 @@ def test_download_holds_the_files_of_the_board(tmp_path):
     readme = files["README.txt"].decode()
     assert readme.startswith("Test supply (prototype v1)\n==========================\n")
     assert "  hw/" in readme and "  jlcpcb/" in readme and "  SPEC.md" in readme
-    assert "Workflow: agentic-pcb" in readme and "Status: production-ready" in readme
+    assert "Workflow: agentic-pcb" in readme and "Status: ready to order" in readme
     assert "Licence: not stated yet" in readme and "Made by agentic-pcb" in readme
     assert "licence: not stated yet" in log and "download test-supply.zip" in log
     # the link is the last of the line of links
@@ -1051,3 +1051,16 @@ def test_review_summary_is_a_sentence_of_the_review_or_nothing():
                           "VERDICT: PASS\n") == "All limits are met and the layout follows the plan."
     assert review_summary("# Review\n\n| a | b |\n|---|---|\n\nVERDICT: FAIL\n") == ""
     assert review_summary("") == ""
+
+
+def test_old_step_name_production_ready_is_read_as_ready_to_order(tmp_path):
+    """Entries written before 2026-12-19 call the step production-ready; they load with the new name."""
+    from agentic_pcb.gallery import costs, entry as entry_mod
+    assert costs.step_name("production-ready") == "ready to order"
+    assert costs.rank("production-ready") == costs.rank("ready to order") == 2
+    e = {"schema": entry_mod.SCHEMA, "slug": "old",
+         "status": {"stage": "production-ready",
+                    "ladder": {"step": "production-ready", "steps": [{"name": "production-ready", "reached": True}]}}}
+    (tmp_path / "entry.json").write_text(json.dumps(e), encoding="utf-8")
+    st = entry_mod.load_entry(tmp_path)["status"]
+    assert st["stage"] == st["ladder"]["step"] == st["ladder"]["steps"][0]["name"] == "ready to order"
