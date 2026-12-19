@@ -154,9 +154,12 @@ class Engine:
         ok, results = self.run_checks(phase)
         if not ok:
             return False, "checks fail:\n" + C.format_results([r for r in results if not r.ok], phase)
+        gates_only = self.p.review_role(phase) is None      # variant review_policy: the gate checks decide alone
+        if gates_only and st.data["phases"][phase].get("last_verdict") != "GATES PASS":
+            self.record_gate_verdict(phase, results)
         v = self.verdict(phase)
         attempts = st.data["phases"][phase].get("attempts", 0)
-        if v != "VERDICT: PASS":
+        if v != "VERDICT: PASS" and not gates_only:
             if v == "VERDICT: FAIL" and attempts >= self.attempt_limit(phase):
                 st.set(phase, status="blocked")
                 self.rec.log("phase_blocked", phase=phase, attempts=attempts)
@@ -171,16 +174,30 @@ class Engine:
             self.rec.log("run_complete", cost_usd=self.spend_status()["run_usd"])
         return True, f"phase '{phase}' done"
 
-    def record_verdict(self, phase: str) -> str | None:
+    def record_verdict(self, phase: str, reviewer: str | None = None) -> str | None:
         phase = self.p.phase_key(phase)
         v = self.verdict(phase)
         if v in ("VERDICT: PASS", "VERDICT: FAIL"):
             a = self.state.data["phases"][phase].get("attempts", 0) + 1
             self.state.set(phase, attempts=a, last_verdict=v)
             text = self.review_path(phase).read_text()
+            extra = {"reviewer": reviewer} if reviewer else {}
             self.rec.log("review_verdict", phase=phase, verdict=v.split()[-1], attempt=a,
-                         summary=review_summary(text), findings=review_findings(text))
+                         summary=review_summary(text), findings=review_findings(text), **extra)
         return v
+
+    def record_gate_verdict(self, phase: str, results: list | None = None) -> int:
+        """A phase that the variant's review_policy leaves to its gate checks (``gates``): passing checks are the
+        verdict of the attempt. Counted and recorded like a review verdict (reviewer "gates", no findings), so
+        attempts stay bounded and the record of the run shows how the phase passed."""
+        phase = self.p.phase_key(phase)
+        a = self.state.data["phases"][phase].get("attempts", 0) + 1
+        self.state.set(phase, attempts=a, last_verdict="GATES PASS")
+        n = len(results or [])
+        self.rec.log("review_verdict", phase=phase, verdict="PASS", attempt=a, reviewer="gates", findings=[],
+                     summary=f"No review session: the variant's review policy leaves this phase to its gate checks"
+                             + (f" ({n}/{n} passed)." if n else "."))
+        return a
 
     def record_check_failure(self, phase: str, failed: list[str]) -> int:
         """A work session that leaves the checks failing is an attempt too (run driver): the number of

@@ -1,0 +1,10 @@
+# Third arm of the comparison (docs/workflow_fine.md): pilot-fine, but the four intermediate phases have no
+# review session; their deterministic gates decide alone. The milestones keep the strong reviewer.
+extends: pilot-fine
+name: pilot-fine-gates
+description: pilot-fine with requirements, parts, simulation and placement judged by their gates only
+review_policy:
+  requirements: gates
+  parts: gates
+  simulation: gates
+  placement: gates

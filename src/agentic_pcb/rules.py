@@ -23,10 +23,19 @@ def render_agents_md(project: Project) -> str:
     core = (PKG / "data" / "rules_core.md").read_text()
     profs = project.profile_files("rules.md")                  # the rules of the extended profiles come first
     frags = [project.profile_file(f"prompts/{f}.md") for f in project.variant.prompt_fragments]
-    table = ["| phase | role | depends on |", "|---|---|---|"]
-    table += [f"| {n} | {p.get('agent', '-')} | {', '.join(p.get('deps', [])) or '-'} |"
-              for n, p in project.phases.items()]
     v = project.variant
+    if v.review_policy:          # who reviews each phase (variant review_policy); without one: the reviewer, always
+        table = ["| phase | role | depends on | reviewed by |", "|---|---|---|---|"]
+        table += [f"| {n} | {p.get('agent', '-')} | {', '.join(p.get('deps', [])) or '-'} | "
+                  f"{project.review_role(n) or 'its gate checks only (no review session)'} |"
+                  for n, p in project.phases.items()]
+        if any(project.review_role(n) is None for n in project.phases):
+            table += ["", "A phase reviewed by its gate checks only has no review session: `agentic-pcb done "
+                      "<phase>` accepts it when its checks pass."]
+    else:
+        table = ["| phase | role | depends on |", "|---|---|---|"]
+        table += [f"| {n} | {p.get('agent', '-')} | {', '.join(p.get('deps', [])) or '-'} |"
+                  for n, p in project.phases.items()]
     text = (core.replace("{{PHASE_TABLE}}", "\n".join(table))
                 .replace("{{PROFILE}}", str(project.profile.get("name", "")))
                 .replace("{{VARIANT}}", v.name)

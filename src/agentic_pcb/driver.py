@@ -104,7 +104,10 @@ class Driver:
                 continue
             checks = list(dict.fromkeys(c.get("check") for c in e.p.gate_checks(ph)))
             role = self.worker_role(ph)
-            for kind, r in (("work", role), ("review", "reviewer")):
+            for kind, r in (("work", role), ("review", e.p.review_role(ph))):
+                if r is None and kind == "review":
+                    L.append("  review: none: the gate checks decide alone (review_policy of the variant: gates)")
+                    continue
                 if r is None:
                     L.append("  work:   none (the phase is checked and reviewed; findings go to role "
                              f"'{self.fix_role(ph)}')")
@@ -275,8 +278,18 @@ class Driver:
                     self.commit(phase, f"agentic-pcb: {phase} attempt {n}", "attempt")
                     e.keep_attempt_artifacts(phase, n)
                     self.stage(phase, "review", begun=n)
+                reviewer = e.p.review_role(phase)
+                if reviewer is None:            # variant review_policy: the gate checks are the whole verdict
+                    e.record_gate_verdict(phase, results)
+                    self.out(f"[{phase}] no review session (review policy: gates only)")
+                    done, msg = e.done(phase)
+                    if done:
+                        return self.finish_phase(phase, n)
+                    self.write_findings(phase, f"The gate checks passed, but `agentic-pcb done {phase}` refused:\n\n{msg}")
+                    self.stage(phase, "work")
+                    continue
             # independent review
-            res = self.session("review", phase, "reviewer", n, checks_ok=ok, checks_text=text)
+            res = self.session("review", phase, reviewer, n, checks_ok=ok, checks_text=text)
             if isinstance(res, tuple):
                 return res
             with self.lock:
@@ -295,23 +308,28 @@ class Driver:
                 continue
             bad_sessions = 0
             with self.lock:
-                v = e.record_verdict(phase)
+                v = e.record_verdict(phase, reviewer=reviewer)
                 self.out(f"[{phase}] review, attempt {n}: {v}")
                 if v == "VERDICT: PASS":
                     done, msg = e.done(phase)
                     if done:
-                        e.state.data["phases"][phase].pop("driver", None)
-                        e.state.save()
-                        self.clear_findings(phase)
-                        self.commit(phase, f"{phase}: done after {n} attempt{'s' if n != 1 else ''} "
-                                    f"(agentic-pcb run {e.rec.run_id})", "done")
-                        self.out(f"[{phase}] DONE")
-                        return "done", ""
+                        return self.finish_phase(phase, n)
                     self.write_findings(phase, f"The review passed, but `agentic-pcb done {phase}` refused:\n\n{msg}")
                 else:
                     self.write_findings(phase, f"The independent review of attempt {n} ended with VERDICT: FAIL. "
                                         f"The full review is in `reviews/{phase}.md`:\n\n{res.text.strip()}")
                 self.stage(phase, "work")
+
+    def finish_phase(self, phase: str, n: int) -> tuple[str, str]:
+        """After `done` accepted the phase: driver state and findings cleared, one commit."""
+        e = self.e
+        e.state.data["phases"][phase].pop("driver", None)
+        e.state.save()
+        self.clear_findings(phase)
+        self.commit(phase, f"{phase}: done after {n} attempt{'s' if n != 1 else ''} "
+                    f"(agentic-pcb run {e.rec.run_id})", "done")
+        self.out(f"[{phase}] DONE")
+        return "done", ""
 
     def fail(self, phase: str, why: str) -> tuple[str, str]:
         with self.lock:
@@ -384,7 +402,8 @@ class Driver:
         e.rec.log("driver_start", targets=targets, max_parallel=self.max_parallel, until=self.until,
                   max_sessions=self.max_sessions, max_hours=self.max_hours, pid=os.getpid(),
                   agents={r: e.p.variant.role(r).get("agent") for r in
-                          sorted({self.fix_role(p) for p in targets} | {"reviewer"})})
+                          sorted({self.fix_role(p) for p in targets}
+                                 | ({e.p.review_role(p) for p in targets} - {None} or {"reviewer"}))})
         ok, why = e.can_start_session()
         if not ok:
             self.stop = ("paused", why)

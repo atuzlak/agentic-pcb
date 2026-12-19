@@ -62,8 +62,12 @@ def build_server(project_args):
         from . import launcher
         e = engine()
         phase = e.p.phase_key(phase)
-        plan = launcher.plan(e.p, "reviewer", phase, launcher.review_prompt(e.p, phase))
-        return {"agent": plan.agent, "command": plan.shell(), "prompt_file": str(plan.prompt_file)}
+        role = e.p.review_role(phase)               # the variant's review policy
+        if role is None:
+            return {"agent": None, "command": None, "note": f"phase '{phase}' has no review session (review policy: "
+                    "gates only); `done` accepts it when its checks pass"}
+        plan = launcher.plan(e.p, role, phase, launcher.review_prompt(e.p, phase), kind="review")
+        return {"agent": plan.agent, "role": role, "command": plan.shell(), "prompt_file": str(plan.prompt_file)}
 
     @srv.tool(annotations=ro)
     def readability(schematic: str = "") -> dict:

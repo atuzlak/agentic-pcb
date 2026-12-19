@@ -1,0 +1,24 @@
+# The pilot variant on the finer workflow (profile general-fine), to re-run pilot-01's spec and compare the two
+# workflows (docs/workflow_fine.md). Same models for the work that both workflows do, same budget, attempt limit
+# and parallelism as `pilot`. The new intermediate phases (requirements, parts, simulation, placement) get
+# sonnet for the work, as the roles that did this work in pilot-01 had, and a cheaper reviewer (sonnet); every
+# phase that the general workflow has too (architecture, schematic, routing = pcb, firmware, release, docs,
+# final) keeps the strong reviewer (opus), so that only the split and the reviews of the new phases differ.
+# Use with a general-fine project:
+#   agentic-pcb init <dir> --profile general-fine --variant-name pilot-fine --spec-dir bench/specs/01-usbc-3v3-supply --git
+extends: pilot
+name: pilot-fine
+description: pilot on the general-fine workflow; new intermediate phases reviewed by sonnet, the rest by opus
+roles:
+  requirements:   {agent: claude-sdk, model: sonnet, effort: medium}   # pilot-01: part of the architect's work
+  parts:          {agent: claude-sdk, model: sonnet, effort: medium}   # pilot-01: architect and schematic
+  simulation:     {agent: claude-sdk, model: sonnet, effort: high}     # pilot-01: part of the schematic work
+  placement:      {agent: claude-sdk, model: sonnet, effort: high}     # pilot-01: part of the layout work
+  reviewer-light: {agent: claude-sdk, model: sonnet, effort: high, max_turns: 60}
+# who reviews each phase (config.Project.review_role): a role, or `gates` for no review session
+review_policy:
+  default: reviewer
+  requirements: reviewer-light
+  parts: reviewer-light
+  simulation: reviewer-light
+  placement: reviewer-light

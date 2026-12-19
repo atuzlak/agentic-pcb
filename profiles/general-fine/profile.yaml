@@ -1,0 +1,15 @@
+# Profile: the general profile with the work split into smaller phases. Requirements, part selection,
+# simulation, placement and routing are phases of their own, each with a deterministic gate, so that a failed
+# attempt redoes less. Where a phase is the same as in `general` (architecture, schematic, firmware, release,
+# docs, final) it has the same gate; the board gates of `general`'s pcb phase are the routing gate here. Built to
+# run the same spec both ways and compare (docs/workflow_fine.md). Everything not in this folder (toolchain
+# policy, SPEC template, design defaults, prompts, rules) comes from `general` (extends).
+name: general-fine
+extends: general
+description: general, split into smaller gated phases (requirements, parts, simulation, placement, routing)
+roles: [requirements, architect, parts, schematic, simulation, placement, layout, firmware, release, docs, reviewer]
+scope_levels:
+  schematic: [requirements, architecture, parts, schematic, simulation]
+  pcb: [placement, routing]
+  release: [release]
+scope_always: [final]

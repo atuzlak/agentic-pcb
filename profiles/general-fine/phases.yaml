@@ -1,0 +1,106 @@
+# Phases of general-fine on top of those of general (config.load_profile).
+# `rename_phases`: general's pcb phase, with every board gate it has, is the routing phase here ("pcb" stays an
+#   alias, so `gates: {pcb: ...}` of a variant and `agentic-pcb check pcb` mean routing).
+# `order`: the order in which status, AGENTS.md and the gallery list the phases; the work order follows `deps`.
+# `brief`: what the phase produces; the work and review prompts carry it (it narrows the role's description).
+# Gate parameters marked `from: design.<key>` come from the project file, as in general.
+rename_phases: {pcb: routing}
+order: [requirements, architecture, parts, schematic, simulation, placement, routing, firmware, release, docs, final]
+
+phases:
+  requirements:
+    agent: requirements
+    deps: []
+    brief: >
+      Turn SPEC.md into numbered, testable requirements in docs/00_requirements.md: a Markdown table with the
+      columns ID | SPEC | Requirement | Verification (more columns are fine). IDs R1, R2, ...; SPEC names the
+      SPEC.md numbers the row comes from; Verification says how it will be verified and the pass criterion
+      (simulation, bench test, inspection, analysis or a gate check), using the spec's acceptance tests in spec/
+      where they exist. Every must of SPEC.md needs at least one row; cover the shoulds too. Ambiguities go to
+      docs/00_assumptions.md. No design decisions yet.
+    checks:
+      - {check: requirements_trace, file: docs/00_requirements.md}
+
+  architecture:
+    deps: [requirements]
+    brief: >
+      Work from the requirements in docs/00_requirements.md and cite their IDs. Decide the architecture, the
+      stackup, the power budget and the main part types with a per-unit cost estimate. The exact parts with
+      catalogue numbers are the next phase (parts): name candidates here, not order numbers.
+
+  parts:
+    agent: parts
+    deps: [architecture]
+    brief: >
+      Choose the key parts and list them in docs/03_key_parts.csv (columns Ref, Function, MPN, Manufacturer,
+      Catalogue, Qty, Datasheet, Fitted, Library; Source and Checked for a part that is not in the local
+      catalogue). Key parts: every IC, regulator, connector, inductor, crystal and protection part, every part
+      that is Extended at JLCPCB, and every part whose rating a requirement depends on. Look each up with
+      `agentic-pcb parts show` and give the snapshot date in DECISIONS.md; the stock must cover the build
+      quantity with margin. Justify each choice in DECISIONS.md with requirement IDs. Standard passives are
+      chosen in the schematic phase.
+    checks:
+      - check: key_parts                  # catalogue numbers exist, stock, datasheet, Extended count
+        file: docs/03_key_parts.csv
+        stock_margin: 5
+        from: [design.cost, design.fab, design.parts, design.jlcpcb]
+        require: [units]
+
+  schematic:
+    deps: [parts]
+    brief: >
+      Draw the schematic with the parts of docs/03_key_parts.csv; if a key part must change, change it in that
+      table too (its gate runs again in the final phase). The simulations are a phase of their own (simulation,
+      next): this phase's gate is the drawing, ERC and the notes; ngspice decks may be started in sim/.
+
+  simulation:
+    agent: simulation
+    deps: [schematic]
+    include: [schematic]                  # a value changed here must leave the schematic gate passing
+    freeze: ["{sim}/limits.json"]         # limits are frozen once this phase is done
+    brief: >
+      Simulate the critical stages of the drawn schematic with ngspice: decks in sim/ with .meas statements, their
+      limits in sim/limits.json, each with req (the SPEC number first) and unit. Every requirement that
+      docs/00_requirements.md verifies by simulation needs a limit. Limits may be tighter than the frozen spec
+      limits in spec/, never looser. Use the parts of the schematic (vendor models where they exist) and cite each
+      deck in docs/04_schematic_notes.md. If a result fails, change the circuit in the schematic, not the limit.
+      sim/limits.json is frozen when this phase is done.
+    checks:
+      - {check: ngspice_meas, sim_dir: "{sim}", limits: "{sim}/limits.json", min_decks: 1}
+      - {check: sim_limits_spec, limits: "{sim}/limits.json"}
+
+  placement:
+    agent: placement
+    deps: [simulation]
+    brief: >
+      Make the board from the schematic (Update PCB from Schematic), draw the outline, set the stackup and place
+      every part; routing is the next phase. Connectors at the board edge, decoupling capacitors at the supply
+      pins of their ICs, parts grouped by function, everything inside the outline and on the top side, 3D models
+      present, the board in agreement with the schematic. Record the placement decisions, including how the board
+      is mounted, plugged or held, in docs/05_layout_notes.md. Tracks and zones are not needed yet.
+    checks:
+      - {check: nonempty, paths: [docs/05_layout_notes.md]}
+      - {check: schematic_parity}
+      - {check: footprint_overlap}
+      - {check: models_3d}
+      - {check: placement, edge_mm: 3, decoupling_mm: 4}
+      - check: board_stackup            # outline, layer count, one-sided assembly; the planes come with routing
+        from: design.board
+        require: [copper_layers, max_outline_mm]
+        gnd_plane_layer: null
+        split_plane_layer: null
+        top_side_only: true
+        top_side_reason: "one-sided assembly"
+
+  routing:                                # general's pcb phase: DRC, parity, overlaps, 3D models, silkscreen, marking, stackup
+    deps: [placement]
+    brief: >
+      Route the placed board. The placement passed its own gate and review: keep it, and move a part only where
+      routing needs it (the placement check runs again here). Ground plane and stackup as the architecture says,
+      DRC clean with schematic parity, every reference designator legible on the silkscreen, the board marking.
+      Complete docs/05_layout_notes.md.
+    add_checks:
+      - {check: placement, edge_mm: 3, decoupling_mm: 4}
+
+  final:
+    include: [requirements, architecture, parts, schematic, simulation, placement, routing, firmware, release, docs]

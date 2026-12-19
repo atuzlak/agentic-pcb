@@ -53,6 +53,9 @@ class Variant:
     budget_usd_per_month: float | None = None          # calendar month, ledger in build/ledger/
     budget_usd_per_provider_month: dict = field(default_factory=dict)   # provider -> USD (0 = not allowed)
     price_table: str | None = None                     # CSV, USD per million tokens; default: package data
+    # phase -> the role that reviews it, or "gates" (no review session: the gate checks decide alone);
+    # "default" for every phase not named. Empty: the role "reviewer" reviews every phase (as before).
+    review_policy: dict = field(default_factory=dict)
     raw: dict = field(default_factory=dict)
 
     @classmethod
@@ -104,6 +107,37 @@ def merge_phases(parent: dict, child: dict) -> dict:
     return out
 
 
+def reshape_phases(phases: dict, rename: dict, remove: list, who: str) -> dict:
+    """Phases of the extended profile as the extending profile wants them: ``rename_phases: {old: new}`` gives a
+    phase a new name (it keeps its gates and settings, the old name becomes an alias, and references in ``deps``
+    and ``include`` follow), ``remove_phases: [...]`` drops phases. Unknown names are an error (a typo must not
+    silently keep a phase)."""
+    rename = {str(k): str(v) for k, v in (rename or {}).items()}
+    for old in list(rename) + [str(r) for r in remove or []]:
+        if old not in phases:
+            raise ValueError(f"profile '{who}': '{old}' is not a phase of the profile it extends "
+                             f"(phases: {', '.join(phases)})")
+    out = {}
+    for n, spec in phases.items():
+        if n in (remove or []):
+            continue
+        s = copy.deepcopy(spec)
+        for k in ("deps", "include"):
+            if s.get(k):
+                s[k] = [rename.get(x, x) for x in s[k]]
+        if n in rename:
+            s["aliases"] = [n] + [a for a in s.get("aliases") or [] if a not in (n, rename[n])]
+        out[rename.get(n, n)] = s
+    return out
+
+
+def order_phases(phases: dict, order: list) -> dict:
+    """``order: [...]`` in phases.yaml: the phases in this order (for status, AGENTS.md and the gallery); phases not
+    named follow in their own order. The order of work is still decided by ``deps``."""
+    first = [n for n in order or [] if n in phases]
+    return {n: phases[n] for n in first + [n for n in phases if n not in first]}
+
+
 def load_profile(name: str, _seen: tuple = ()) -> tuple[list[Path], dict, dict]:
     """A profile and the profiles it extends (``extends: general`` in profile.yaml):
     (folders, the profile itself first; merged profile.yaml; merged phases)."""
@@ -111,13 +145,19 @@ def load_profile(name: str, _seen: tuple = ()) -> tuple[list[Path], dict, dict]:
     if d in _seen:
         raise ValueError(f"profile '{name}' extends itself: {[x.name for x in _seen]}")
     prof = load_yaml(d / "profile.yaml") if (d / "profile.yaml").is_file() else {}
-    phases = (load_yaml(d / "phases.yaml").get("phases") or {}) if (d / "phases.yaml").is_file() else {}
+    data = load_yaml(d / "phases.yaml") if (d / "phases.yaml").is_file() else {}
+    phases = data.get("phases") or {}
     dirs = [d]
     if prof.get("extends"):
         pdirs, pprof, pphases = load_profile(prof["extends"], _seen + (d,))
         dirs += pdirs
         prof = {**deep_merge(pprof, prof), "extends": prof["extends"]}
+        pphases = reshape_phases(pphases, data.get("rename_phases"), data.get("remove_phases"), name)
         phases = merge_phases(pphases, phases)
+    elif data.get("rename_phases") or data.get("remove_phases"):
+        raise ValueError(f"profile '{name}': rename_phases and remove_phases need a profile to extend")
+    if data.get("order"):
+        phases = order_phases(phases, data["order"])
     return dirs, prof, phases
 
 
@@ -234,11 +274,16 @@ class Project:
         paths = {**profile.get("paths", {}), "fab_dir": fab["dir"], **raw.get("paths", {})}
         fab["dir"] = str(paths["fab_dir"])
         b = Path(build).resolve() if build else rel("build", "build")
-        return cls(config_path=cfg_path, root=proj_root, build=b, state_dir=state_dir,
+        proj = cls(config_path=cfg_path, root=proj_root, build=b, state_dir=state_dir,
                    reviews=(proj_root / raw.get("reviews", "reviews")), python=python, paths=paths,
                    profile_dir=prof_dir, profile=profile, phases=phases, variant=var, raw=raw,
                    profile_dirs=prof_dirs, design=design, fab=fab, scope=scope, out_of_scope=outside,
                    phase_alias=alias)
+        for n, spec in phases.items():          # a phase that is only a review (final) cannot drop its review
+            if proj.review_role(n) is None and (spec.get("agent") == "reviewer" or spec.get("work") is False):
+                raise ValueError(f"{cfg_path}: review_policy of variant '{var.name}': phase '{n}' has no work of "
+                                 "its own, it is a review; it cannot be reviewed by its gates only")
+        return proj
 
     # -- phase names: the name this project uses for a phase, also when an old name is given
     def resolve_phase(self, name: str) -> str:
@@ -345,3 +390,18 @@ class Project:
 
     def max_attempts(self, phase: str) -> int:
         return int(self.phases[self.phase_key(phase)].get("max_attempts", self.variant.max_attempts))
+
+    def review_role(self, phase: str) -> str | None:
+        """The role that reviews a phase (``review_policy`` of the variant, under the phase's name or an old name;
+        ``default`` for the others; without a policy: ``reviewer``), or None when the variant has the phase judged
+        by its gate checks alone (``gates``)."""
+        phase = self.phase_key(phase)
+        pol = self.variant.review_policy or {}
+        val = next((v for k, v in pol.items() if k != "default" and self.resolve_phase(str(k)) == phase), None)
+        if val is None:
+            val = pol.get("default", "reviewer")
+        val = str(val or "reviewer").strip()
+        return None if val.lower() in GATES_ONLY else val
+
+
+GATES_ONLY = ("gates", "gates-only", "none")

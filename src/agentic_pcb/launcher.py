@@ -87,6 +87,9 @@ def review_prompt(project: Project, phase: str) -> str:
              f"- Strictness: **{strict}** ({STRICTNESS[strict]}).",
              "- You have read-only tools. Your final message IS the review: the tool writes it to "
              f"`reviews/{phase}.md`. It must end with the line `VERDICT: PASS` or `VERDICT: FAIL`."]
+    if project.phases[phase].get("brief"):
+        lines.append(f"- What this phase is to produce (the profile's brief, given to the role too): "
+                     f"{' '.join(str(project.phases[phase]['brief']).split())}")
     lines += scope_lines(project, review=True)
     if visual:
         lines.append("- This phase includes the schematic: do the readability and maintainability review with the "
@@ -127,6 +130,9 @@ def work_prompt(project: Project, phase: str, role: str, attempt: int = 1, findi
              f"- Phases already done that this one builds on: {', '.join(deps) or 'none'}."]
     if spec.get("requirements"):
         lines.append(f"- SPEC.md requirements that this phase must cover: {spec['requirements']}.")
+    if spec.get("brief"):            # what the profile wants from this phase (it may narrow the role's description)
+        lines.append(f"- What this phase produces (this takes precedence over the role description above): "
+                     f"{' '.join(str(spec['brief']).split())}")
     lines += [f"- Gate checks of this phase: {', '.join(checks) or 'none'}. Run `agentic-pcb check {phase}` yourself and "
               "keep working until it passes; the run driver runs it again after your session.",
               "- An independent reviewer (a fresh session) reviews the phase after the checks pass. Do not write "
@@ -198,7 +204,8 @@ def plan(project: Project, role: str, phase: str, prompt: str, kind: str | None 
             "effort": r.get("effort"), "budget_usd": f"{budget_usd:.2f}" if budget_usd else None,
             "python": sys.executable}
     # the reviewer always gets the read-only template; other roles the "work" template if there is one
-    work = (kind == "work") if kind else role != "reviewer"
+    # (a second reviewer role of a review policy, e.g. reviewer-light, reviews like the reviewer)
+    work = (kind == "work") if kind else not (role == "reviewer" or role.startswith("reviewer-"))
     tmpl = spec.get("work", spec["command"]) if work else spec["command"]
     env = {}
     for k, v in {**(spec.get("env") or {}), **((spec.get("work_env") or {}) if work else {})}.items():
