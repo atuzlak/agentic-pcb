@@ -176,12 +176,17 @@ def total_to_first_batch(api: dict | None, label: str, mfg: dict | None) -> dict
     cur = {p["currency"] for p in parts}
     one = complete and len(cur) == 1
     approx = bool(api.get("approx"))
+    unbilled = design is not None and api.get("billed") is False   # e.g. a subscription: a notional figure is
+    one = one and not unbilled                                      # never added to money that was paid
     total = sum(p["amount"] for p in parts) if one else None
     return {"parts": parts, "complete": complete,
             "sum": None if total is None else int(round(total)) if approx else round(float(total), 2),
             "approx": approx and one, "currency": cur.pop() if len(cur) == 1 else None,
             "missing": [w for w, ok in (("design cost", design is not None), ("manufacturing cost", have_mfg)) if not ok],
-            "note": "different currencies: shown side by side, not converted and not added up"
+            "unbilled_design": unbilled,
+            "note": "the design cost was not billed (it is the list-price equivalent): shown next to the "
+                    "manufacturing cost, not added to it" if complete and unbilled else
+                    "different currencies: shown side by side, not converted and not added up"
                     if complete and not one else ""}
 
 

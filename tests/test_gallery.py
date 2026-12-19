@@ -487,7 +487,8 @@ def test_predecessor_entry_states_what_was_not_recorded(tmp_path):
     assert not entry["status"]["ladder"]["steps"][2]["reached"]
     # cost: the estimate of the project, the invoice, and a design cost that was never billed
     assert "CHF 62.50" in t and "CHF 312.48" in t and "USD 143.06" in t
-    assert "USD 500 not billed" in t and "Total about USD 643" in t
+    assert "USD 500 not billed" in t and "USD 643" not in t     # a notional cost is never added to a paid one
+    assert "not added to it" in t
     assert "Dynamic range" in t and "98.1 dB" in t
     assert not (site / "boards/old-design/docs").exists()                # nothing is copied out of such a project
     assert str(tmp_path) not in page and str(tmp_path) not in json.dumps(entry)

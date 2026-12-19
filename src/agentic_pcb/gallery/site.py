@@ -164,6 +164,10 @@ def total_cost(e: dict) -> tuple[str, float | None]:
         return not_yet(e), None
     if t.get("sum") is not None:
         return ("about " if t.get("approx") else "") + money(t["sum"], t["currency"]), t["sum"]
+    if t.get("unbilled_design"):
+        d, rest = parts[0], parts[1:]
+        text = " + ".join(money(p["amount"], p["currency"]) for p in rest) if rest else not_yet(e)
+        return text + f'<span class="sub">design not billed ({money(d["amount"], d["currency"])} at list prices)</span>', None
     text = " + ".join(money(p["amount"], p["currency"]) for p in parts)
     if t.get("missing"):
         text += f'<span class="sub">{esc(" and ".join(x.replace(" cost", "") for x in t["missing"]))} cost: not yet</span>'
