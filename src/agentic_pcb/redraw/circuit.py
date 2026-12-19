@@ -317,8 +317,8 @@ def to_design(c: Circuit, libs: library.SymbolLibs, opts: dict | None = None) ->
         missing = [f"{r}.{p}" for r, p in nodes if (r, p) not in pin_of and (r, p) not in hidden]
         if missing:
             raise CircuitError(f"net {nname}: the library symbol has no pin {', '.join(missing[:5])}")
-        if len(nodes) < 2:
-            continue
+        if len(nodes) < 2 and (nname.startswith("unconnected-") or tuple(nodes[0]) in c.no_connect):
+            continue                           # a net of one pin exists only if the pin carries a name
         net = design.nets[nname] = Net(name=nname, net_class=c.net_class_of.get(nname, ""))
         for r, p in nodes:
             for pin in pin_of.get((r, p), []):

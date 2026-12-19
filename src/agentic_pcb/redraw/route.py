@@ -9,8 +9,8 @@ from __future__ import annotations
 import heapq
 from collections import defaultdict
 
-from .draw import Group, Label, Pend, Pwr, WRect, Wire
-from .model import D, L, R, U, Net
+from .draw import Group, Label, LRect, Pend, Pwr, WRect, Wire
+from .model import CHAR, D, L, R, U, Net
 
 DIRS = (R, D, L, U)
 
@@ -116,6 +116,16 @@ def sanitize(g: Group, warnings: list, where: str = "", extra: list | None = Non
             along[c] = w.net
         ends.update((pts[0], pts[-1]))
     g.wires = keep
+    if out:
+        # an open end of a wire that was taken out must not be wired from: it may lie on the other net
+        def own(p) -> bool:
+            c = (p.x, p.y)
+            t = pins.get(c)
+            if t is not None:
+                return t[0].net is p.net
+            there = [d[c] for d in (h, v) if c in d]
+            return bool(there) and all(n is p.net for n in there)
+        g.pends = [p for p in g.pends if own(p)]
     # a supply pin that lost its wire gets its symbol directly at the pin
     conn = Conn(g, [(x, y, ps[0].net) for (x, y), ps in pins.items() if ps[0].net is not None])
     fed = {(p.net, conn.find((p.x, p.y))) for p in g.pwrs}
@@ -304,9 +314,13 @@ class Router:
         return True
 
 
-def finish_nets(g: Group, terminals: list, needs_port, kind_of, warnings: list, stub: int = 2) -> dict:
+def finish_nets(g: Group, terminals: list, needs_port, kind_of, warnings: list, stub: int = 2,
+                keep_names=None) -> dict:
     """Give every piece of a net that is not wired to the rest a label. ``needs_port(net)``:
-    the net leaves the sheet; ``kind_of(net)``: "local" or "hier". Returns statistics."""
+    the net leaves the sheet; ``kind_of(net)``: "local" or "hier". A net for which
+    ``keep_names(net)`` holds, that is wired completely and shows its name nowhere, gets it written
+    on one of its wires, so that the name the designer gave it is not replaced by one KiCad makes
+    up. Returns statistics."""
     conn = Conn(g, terminals)
     comps = defaultdict(set)
     for x, y, net in terminals:
@@ -331,7 +345,13 @@ def finish_nets(g: Group, terminals: list, needs_port, kind_of, warnings: list, 
         port = needs_port(net)
         if len(cs) == 1 and not port:
             stats["wired_nets"] += 1
-            continue
+            if (keep_names is None or not keep_names(net) or net.name.startswith(("Net-(", "unconnected-"))
+                    or any(l.net is net for l in g.labels) or _name_on_wire(g, net)):
+                continue
+            if sum(1 for t in terminals if t[2] is net) > 1:
+                warnings.append(f"{net.name} is drawn as wires with no room for its name; KiCad will name it after a pin")
+                continue
+            # a name on a single pin: the pin stays connected to something, as in the source
         kind = kind_of(net)
         for c in sorted(cs):
             if (net, c) in labelled and not port:
@@ -363,6 +383,40 @@ def finish_nets(g: Group, terminals: list, needs_port, kind_of, warnings: list, 
     live = {conn.find((x, y)) for x, y, _ in terminals}
     g.labels = [l for l in g.labels if conn.find((l.x, l.y)) in live]
     return stats
+
+
+def _name_on_wire(g: Group, net: Net, margin: float = 0.6) -> bool:
+    """Write the name of a net above one of its horizontal wires, where the text is clear of
+    everything else. The frame of the block and the room that was kept for a name on this very
+    wire are no obstacles."""
+    w = len(net.short) * CHAR + 0.4
+    segs = [(min(x.x1, x.x2), max(x.x1, x.x2), x.y1) for x in g.wires if x.net is net and x.y1 == x.y2]
+
+    def clear(q0, q1, q2, q3, y) -> bool:
+        for r in g.rects:
+            if isinstance(r, WRect):
+                mx = my = 0.0
+            elif isinstance(r, LRect):
+                if r[1] < y < r[3]:
+                    continue                           # room kept on this wire
+                mx, my = margin, 0.0
+            else:
+                if r[0] <= q0 and r[1] <= q1 and r[2] >= q2 and r[3] >= q3:
+                    continue                           # the frame round the block
+                mx = my = margin
+            if q0 - mx < r[2] and q2 + mx > r[0] and q1 - my < r[3] and q3 + my > r[1]:
+                return False
+        return True
+
+    for x0, x1, y in sorted(segs, key=lambda s: (-(s[1] - s[0]), s[2], s[0])):
+        ax = int(-(-x0 // 1))                           # first grid point on the wire
+        while ax + w <= x1:
+            if clear(ax, y - 1.55, ax + w, y - 0.45, y):
+                g.labels.append(Label(net, ax, y, R, "local", tag=True))
+                g.rects.append(LRect([ax, y - 1.55, ax + w, y - 0.2]))
+                return True
+            ax += 1
+    return False
 
 
 def normalize(g: Group, terminals: list) -> tuple[list, list, int]:

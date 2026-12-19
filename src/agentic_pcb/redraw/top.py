@@ -266,35 +266,90 @@ def _cost(order_: list, straight: list) -> tuple[int, int]:
     return bad, cross
 
 
+def _pairs(bent: list, straight: list) -> tuple[dict, dict]:
+    """What ``_cost`` adds up, once for every two nets of a channel: ``pair[a, b]`` = (wires on one
+    another, crossings) if a's track is left of b's, and ``alone[a]`` = crossings of a's track with
+    the straight wires. The cost of an order is the sum over its pairs, so moving one track changes
+    it only by the pairs with the tracks it passes."""
+    span = {id(c): (min(c[1] + c[2]), max(c[1] + c[2])) for c in bent}
+    pair: dict = {}
+    for a_ in bent:
+        ra, sa = a_[2], span[id(a_)]
+        sra = set(ra)
+        for b_ in bent:
+            if a_ is b_:
+                continue
+            lb, sb = b_[1], span[id(b_)]
+            pair[id(a_), id(b_)] = (1 if sra.intersection(lb) else 0,
+                                    sum(1 for y in ra if sb[0] < y < sb[1]) + sum(1 for y in lb if sa[0] < y < sa[1]))
+    alone = {id(c): sum(1 for _, ls, _ in straight if span[id(c)][0] < ls[0] < span[id(c)][1]) for c in bent}
+    return pair, alone
+
+
 def _tracks(bent: list, straight: list) -> tuple[list, list]:
-    """Order of the vertical tracks of a channel, and the nets that cannot have one."""
+    """Order of the vertical tracks of a channel, and the nets that cannot have one.
+
+    Three starting orders, each improved by moving one track at a time to the first place that
+    lowers (wires on one another, crossings); the search is the one ``_cost`` would give, but a
+    move is rated from the pairs it changes, which keeps a channel with a hundred nets fast."""
     dropped = []
     bent = list(bent)
     while True:
+        pair, alone = _pairs(bent, straight)
+        base = sum(alone.values())
         starts = [sorted(bent, key=lambda c: (min(c[1] + c[2]), c[0].name)),
                   sorted(bent, key=lambda c: (-max(c[1] + c[2]), c[0].name)),
                   sorted(bent, key=lambda c: (min(c[1] or c[2]), c[0].name))]
         best = None
         for cur in starts:
-            cost = _cost(cur, straight)
+            n = len(cur)
+            ids = [id(c) for c in cur]
+            bad = sum(pair[ids[i], ids[j]][0] for i in range(n) for j in range(i + 1, n))
+            cross = base + sum(pair[ids[i], ids[j]][1] for i in range(n) for j in range(i + 1, n))
             improved = True
             while improved:
                 improved = False
-                for i in range(len(cur)):
-                    for j in range(len(cur)):
-                        if i == j:
-                            continue
-                        alt = list(cur)
-                        alt.insert(j, alt.pop(i))
-                        c2 = _cost(alt, straight)
-                        if c2 < cost:
-                            cur, cost, improved = alt, c2, True
-            if best is None or cost < best[0]:
-                best = (cost, cur)
+                for i in range(n):
+                    j = 0
+                    while j < n:
+                        a_ = ids[i]
+                        hit = None
+                        if j < i:                              # to the left: it passes ids[k..i-1]
+                            db = dc = 0
+                            left = [None] * i
+                            for k in range(i - 1, -1, -1):
+                                x, y = pair[a_, ids[k]], pair[ids[k], a_]
+                                db, dc = db + x[0] - y[0], dc + x[1] - y[1]
+                                left[k] = (db, dc)
+                            hit = next((k for k in range(j, i) if left[k] < (0, 0)), None)
+                            if hit is not None:
+                                db, dc = left[hit]
+                        if hit is None:                        # to the right: it passes ids[i+1..k]
+                            db = dc = 0
+                            for k in range(i + 1, n):
+                                x, y = pair[ids[k], a_], pair[a_, ids[k]]
+                                db, dc = db + x[0] - y[0], dc + x[1] - y[1]
+                                if k >= j and (db, dc) < (0, 0):
+                                    hit = k
+                                    break
+                        if hit is None:
+                            break
+                        cur.insert(hit, cur.pop(i))
+                        ids.insert(hit, ids.pop(i))
+                        bad, cross, improved = bad + db, cross + dc, True
+                        j = hit + 1
+            if best is None or (bad, cross) < best[0]:
+                best = ((bad, cross), cur)
         if best is None or best[0][0] == 0:
             return (best[1] if best else []), dropped
         # two nets would lie on one another whatever the order: the one whose removal helps most gets no wire
-        worst = min(bent, key=lambda c: (_cost([b for b in best[1] if b is not c], straight), c[0].name))
+        order_ = [id(c) for c in best[1]]
+        without = {}
+        for i, a_ in enumerate(order_):
+            db = sum(pair[b_, a_][0] for b_ in order_[:i]) + sum(pair[a_, b_][0] for b_ in order_[i + 1:])
+            dc = sum(pair[b_, a_][1] for b_ in order_[:i]) + sum(pair[a_, b_][1] for b_ in order_[i + 1:])
+            without[a_] = (best[0][0] - db, best[0][1] - dc - alone[a_])
+        worst = min(bent, key=lambda c: (without[id(c)], c[0].name))
         bent.remove(worst)
         dropped.append(worst[0])
 

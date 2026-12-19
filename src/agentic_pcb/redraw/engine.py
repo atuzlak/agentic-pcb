@@ -261,7 +261,8 @@ class Engine:
         terms = terminals_of(g)
         warn: list = []
         stats = finish_nets(g, terms, lambda net: len(net.sheets()) > 1,
-                            lambda net: "hier" if len(net.sheets()) > 1 else "local", warn)
+                            lambda net: "hier" if len(net.sheets()) > 1 else "local", warn,
+                            keep_names=lambda net: True)
         names = self.label_texts(g, sheet)
         self.ports[sheet] = sorted({l.net for l in g.labels if l.kind == "hier"}, key=lambda n: n.name)
         self.texts[sheet] = names
@@ -328,7 +329,8 @@ class Engine:
         if self.opts.get("route", True) and g.pends:
             Router(g, terms, self.opts.get("max_route_root", 200), clear=1.0).route_all()
         warn: list = []
-        stats = finish_nets(g, terms, lambda net: False, lambda net: "local", warn)
+        stats = finish_nets(g, terms, lambda net: False, lambda net: "local", warn,
+                            keep_names=lambda net: net.sheets() == {root})     # not the wires between sheets
         self.label_texts(g, root)
         shorts = Conn(g, terms).shorts()
         tree, st = write.sheet_tree(design, root, g, terms, design.all_libs, paper, boxes=boxes,
@@ -387,7 +389,13 @@ def redraw(src_root: Path, out_dir: Path, opts: dict | None = None, verify: bool
         new_nl = knl.load(res.out_root, work / "redrawn")
         cmp = neq.compare(ref_nl, new_nl, compare_net_classes=False)
         res.renamed = dict(cmp.renamed)
-        if res.renamed and patch_net_classes(out_dir / (design.name + ".kicad_pro"), res.renamed):
+        # a class given by a directive label on a wire, or by a wildcard the new name no longer matches
+        wanted = {}
+        for name, cls in ref_nl.net_class.items():
+            now = res.renamed.get(name, name)
+            if cls not in ("", "Default") and now in new_nl.nets and new_nl.net_class.get(now, "Default") != cls:
+                wanted[now] = cls
+        if (res.renamed or wanted) and patch_net_classes(out_dir / (design.name + ".kicad_pro"), res.renamed, wanted):
             new_nl = knl.load(res.out_root, work / "redrawn")
         res.comparison = neq.compare(ref_nl, new_nl)
         (work / "netlist_equivalence.md").write_text(neq.markdown(res.comparison, str(src_root), str(res.out_root)))
@@ -465,6 +473,16 @@ DEFAULT_CLASS = {"bus_width": 12, "clearance": 0.2, "diff_pair_gap": 0.25, "diff
                  "via_diameter": 0.6, "via_drill": 0.3, "wire_width": 6}
 
 
+def _add_classes(ns: dict, names: set) -> None:
+    """Net classes the project does not define yet. Membership comes from the netlist; the rules
+    of a class are not in it and start as the default's."""
+    classes = ns.setdefault("classes", [])
+    have = {k.get("name") for k in classes}
+    default = next((k for k in classes if k.get("name") == "Default"), DEFAULT_CLASS)
+    for i, cls in enumerate(sorted({one for n in names for one in n.split(",")} - have)):
+        classes.append({**default, "name": cls, "priority": i})
+
+
 def write_project(design: Design, c, libs, out_dir: Path, opts: dict) -> None:
     """Project file and library table for a design that has no source project."""
     pro = out_dir / (design.name + ".kicad_pro")
@@ -473,12 +491,7 @@ def write_project(design: Design, c, libs, out_dir: Path, opts: dict) -> None:
     data.setdefault("meta", {})["filename"] = pro.name
     if c.net_class_of:
         ns = data.setdefault("net_settings", {})
-        classes = ns.setdefault("classes", [])
-        have = {k.get("name") for k in classes}
-        default = next((k for k in classes if k.get("name") == "Default"), DEFAULT_CLASS)
-        for i, cls in enumerate(sorted(set(c.net_class_of.values()) - have)):
-            # membership comes from the netlist; the rules of the class are not in it and start as the default's
-            classes.append({**default, "name": cls, "priority": i})
+        _add_classes(ns, set(c.net_class_of.values()))
         pats = ns.setdefault("netclass_patterns", [])
         done = {(p.get("netclass"), p.get("pattern")) for p in pats}
         pats += [{"netclass": cls, "pattern": net} for net, cls in c.net_class_of.items() if (cls, net) not in done]
@@ -517,8 +530,9 @@ def copy_project(src_root: Path, out_dir: Path) -> None:
                 shutil.copytree(a, b)
 
 
-def patch_net_classes(pro: Path, renamed: dict) -> bool:
-    """Net-class patterns that name a net exactly follow the net to its new name."""
+def patch_net_classes(pro: Path, renamed: dict, wanted: dict | None = None) -> bool:
+    """Net-class patterns that name a net exactly follow the net to its new name. ``wanted``
+    (net -> class) are nets that would lose their class in the redraw; each gets a pattern of its own."""
     if not pro.is_file():
         return False
     data = json.loads(pro.read_text())
@@ -528,6 +542,16 @@ def patch_net_classes(pro: Path, renamed: dict) -> bool:
         if p.get("pattern") in renamed:
             p["pattern"] = renamed[p["pattern"]]
             hit = True
+    if wanted:
+        ns = data.setdefault("net_settings", {})
+        _add_classes(ns, set(wanted.values()))
+        pats = ns.setdefault("netclass_patterns", [])
+        done = {(p.get("netclass"), p.get("pattern")) for p in pats}
+        for net, cls in sorted(wanted.items()):
+            for one in cls.split(","):
+                if (one, net) not in done:
+                    pats.append({"netclass": one, "pattern": net})
+                    hit = True
     if hit:
         pro.write_text(json.dumps(data, indent=2) + "\n")
     return hit

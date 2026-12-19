@@ -69,6 +69,35 @@ def test_router_joins_two_open_points_and_finish_labels_the_rest():
     assert not Conn(g, terms).shorts()
 
 
+def test_open_end_of_a_wire_that_was_taken_out_is_not_wired_from():
+    """The far end of a removed wire may lie on the other net; a wire routed from there would join the two."""
+    a, b = Net("A"), Net("B")
+    g = Group()
+    g.wire(0, 0, 0, 10, a)
+    g.wire(5, 5, 0, 5, b)             # ends on the wire of A and is taken out
+    g.pends += [Pend(b, 0, 5, L, key=1), Pend(a, 0, 10, R, key=2)]
+    assert sanitize(g, [], "test") == 1
+    assert [p.net for p in g.pends] == [a]
+
+
+def test_a_net_that_is_all_wire_keeps_its_name():
+    """Without a label KiCad would name a wired net after one of its pins; the given name is written on a wire."""
+    sig, auto = Net("/amp/SIG"), Net("Net-(R1-Pad1)")
+    g = Group()
+    g.wire(0, 0, 20, 0, sig)
+    g.wire(0, 6, 20, 6, auto)
+    g.rect(2, -3, 9, -0.5)            # something above the first part of the wire
+    terms = [(0, 0, sig), (20, 0, sig), (0, 6, auto), (20, 6, auto)]
+    warnings = []
+    finish_nets(g, terms, lambda n: False, lambda n: "local", warnings, keep_names=lambda n: True)
+    assert [(l.net, l.tag, l.y) for l in g.labels] == [(sig, True, 0)] and not warnings
+    assert g.labels[0].x >= 10                                           # clear of what is above the wire
+    short = Group()
+    short.wire(0, 0, 2, 0, sig)       # no room for the text: reported, not squeezed in
+    finish_nets(short, [(0, 0, sig), (2, 0, sig)], lambda n: False, lambda n: "local", warnings, keep_names=lambda n: True)
+    assert not short.labels and "no room for its name" in warnings[0]
+
+
 def soup(path):
     """Label soup: five parts, every pin on a label or a power symbol, nothing wired."""
     s = schgen.Sheet(paper="A4", title="soup")
@@ -187,3 +216,66 @@ def test_top_sheet_plan_wires_join_the_right_pins_and_nothing_else():
     for net in n.values():
         pieces = {conn.find((x, y)) for x, y, m in terms if m is net}
         assert len(pieces) == 1, net                                   # every net with two sheets is one piece
+
+
+def test_track_order_is_the_one_the_full_cost_gives_and_stays_fast():
+    """The order of the vertical tracks in a channel of the top sheet is found by rating each move
+    from the pairs it changes. It must be the order the plain search with ``_cost`` finds, and a
+    channel with a hundred nets (a bus between two sheets) must not take minutes."""
+    import random
+    import time
+    from types import SimpleNamespace
+
+    from agentic_pcb.redraw import top
+
+    def plain(bent, straight):
+        dropped, bent = [], list(bent)
+        while True:
+            starts = [sorted(bent, key=lambda c: (min(c[1] + c[2]), c[0].name)),
+                      sorted(bent, key=lambda c: (-max(c[1] + c[2]), c[0].name)),
+                      sorted(bent, key=lambda c: (min(c[1] or c[2]), c[0].name))]
+            best = None
+            for cur in starts:
+                cost = top._cost(cur, straight)
+                improved = True
+                while improved:
+                    improved = False
+                    for i in range(len(cur)):
+                        for j in range(len(cur)):
+                            if i == j:
+                                continue
+                            alt = list(cur)
+                            alt.insert(j, alt.pop(i))
+                            c2 = top._cost(alt, straight)
+                            if c2 < cost:
+                                cur, cost, improved = alt, c2, True
+                if best is None or cost < best[0]:
+                    best = (cost, cur)
+            if best is None or best[0][0] == 0:
+                return (best[1] if best else []), dropped
+            worst = min(bent, key=lambda c: (top._cost([b for b in best[1] if b is not c], straight), c[0].name))
+            bent.remove(worst)
+            dropped.append(worst[0])
+
+    rnd = random.Random(7)
+
+    def channel(n, m, height):
+        bent = []
+        for i in range(n):
+            ls = rnd.sample(range(0, height, 2), rnd.randint(0, 2))
+            rs = rnd.sample(range(0, height, 2), rnd.randint(0 if ls else 1, 2))
+            bent.append((SimpleNamespace(name=f"N{i}"), ls, rs))
+        return bent, [(SimpleNamespace(name=f"S{i}"), [y], [y]) for i, y in enumerate(rnd.sample(range(1, height, 2), m))]
+
+    names = lambda r: ([c[0].name for c in r[0]], [d.name for d in r[1]])      # noqa: E731
+    dropped_seen = False
+    for _ in range(80):
+        bent, straight = channel(rnd.randint(1, 8), rnd.randint(0, 3), rnd.choice([8, 14, 30]))
+        want = names(plain(bent, straight))
+        assert names(top._tracks(bent, straight)) == want
+        dropped_seen = dropped_seen or bool(want[1])
+    assert dropped_seen                                    # the case "no order works, a net gets no wire" was covered
+    bent, straight = channel(120, 10, 400)
+    t = time.time()
+    order, _ = top._tracks(bent, straight)
+    assert len(order) == 120 and time.time() - t < 20

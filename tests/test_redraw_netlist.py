@@ -1,6 +1,7 @@
 """Drawing a circuit that has no drawing: library symbols, grouping, a description and a netlist
 end to end. The end-to-end tests need kicad-cli and the installed KiCad symbol libraries."""
 import json
+import os
 import shutil
 from pathlib import Path
 
@@ -162,6 +163,7 @@ def test_description_end_to_end(libs_installed, tmp_path):
     res = engine.redraw(src, tmp_path / "a")
     assert res.equivalent, res.comparison.summary()
     assert res.comparison.components == 16 and res.comparison.nets == 9
+    assert all(new == "/" + old for old, new in res.comparison.renamed.items())  # every net keeps its given name
     text = res.out_root.read_text()
     assert '(lib_id "Amplifier_Operational:TL072")' in text and text.count("(wire") > 10
     assert text.count('"PWR_FLAG"') >= 2 and '"TL072CDR"' in text
@@ -255,14 +257,57 @@ def test_own_variant_of_a_library_symbol_is_found_by_its_name(tmp_path):
     assert str(libs.get("X_1")[1]) == "X_1"
 
 
+def test_named_net_of_one_pin_keeps_its_label(libs_installed, tmp_path):
+    """A name on a single pin: the pin stays connected to its label, so ERC reports no open pin."""
+    from agentic_pcb.redraw import engine, proof
+    src = tmp_path / "lone.json"
+    src.write_text(json.dumps({
+        "name": "lone", "title": "One named pin",
+        "parts": {"J1": {"lib": "Connector_Generic:Conn_01x04", "value": "IO"},
+                  "R1": {"lib": "Device:R", "value": "1k"}, "R2": {"lib": "Device:R", "value": "10k"}},
+        "nets": {"A": ["J1.1", "R1.1"], "B": ["R1.2", "J1.2", "R2.1"], "SPARE": ["J1.3"], "GND": ["J1.4", "R2.2"]},
+        "power_flags": ["GND"]}))
+    res = engine.redraw(src, tmp_path / "o")
+    assert res.equivalent, res.comparison.summary()
+    assert '"SPARE"' in res.out_root.read_text()
+    d = proof.prove(src, res, render=False)
+    assert d["ok"] and not d["erc"]["redrawn"]["error"], d["erc"]
+
+
+def test_net_class_follows_a_net_whose_class_the_drawing_gave(tmp_path):
+    """A class from a directive label, or from a wildcard the new name no longer matches, becomes a pattern."""
+    from agentic_pcb.redraw.engine import patch_net_classes
+    pro = tmp_path / "p.kicad_pro"
+    pro.write_text(json.dumps({"net_settings": {"classes": [{"name": "Default", "track_width": 0.2}, {"name": "USB"}],
+                                                "netclass_patterns": [{"netclass": "USB", "pattern": "D+"}]}}))
+    assert patch_net_classes(pro, {"D+": "/usb/D+"}, {"/usb/D-": "USB", "/pwr/VIN": "Power"})
+    ns = json.loads(pro.read_text())["net_settings"]
+    assert [c["name"] for c in ns["classes"]] == ["Default", "USB", "Power"] and ns["classes"][2]["track_width"] == 0.2
+    assert ns["netclass_patterns"] == [{"netclass": "USB", "pattern": "/usb/D+"}, {"netclass": "Power", "pattern": "/pwr/VIN"},
+                                       {"netclass": "USB", "pattern": "/usb/D-"}]
+    assert not patch_net_classes(pro, {}, {"/usb/D-": "USB"})                    # nothing left to do
+
+
+LONG_DEMOS = [
+    ("cm5_minima/CM5_MINIMA_3.kicad_sch", "a no-connect mark at the end of a wire, not on the pin"),
+    ("royalblue54L_feather/RoyalBlue54L-Feather.kicad_sch", "a net class given by a directive label on a wire"),
+    ("kit-dev-coldfire-xilinx_5213/kit-dev-coldfire-xilinx_5213.kicad_sch", "hidden supply pins named unlike their net"),
+    ("openair-max/One-Air-Max.kicad_sch", "a name on a single pin; the open end of a wire that was taken out"),
+    ("tiny_tapeout/tinytapeout-demo.kicad_sch", "net classes by wildcards that the new names no longer match"),
+    ("video/video.kicad_sch", "more than a hundred nets in one channel of the top sheet"),
+]
+
+
 @pytest.mark.parametrize("demo, what", [
     ("pic_programmer/pic_programmer.kicad_sch", "symbols with a second body style: every pin once"),
     ("sonde xilinx/sonde xilinx.kicad_sch", "a PWR_FLAG on a power symbol whose pin is hidden"),
-])
+] + LONG_DEMOS)
 def test_kicad_demo_is_redrawn_identically(libs_installed, tmp_path, demo, what):
     src = DEMO.parent.parent / demo
     if not src.is_file():
         pytest.skip("KiCad demo projects not installed")
+    if (demo, what) in LONG_DEMOS and not os.environ.get("AGENTIC_PCB_LONG_DEMOS"):
+        pytest.skip("about a minute each; set AGENTIC_PCB_LONG_DEMOS=1 to run")
     from agentic_pcb.redraw import engine, proof
     res = engine.redraw(src, tmp_path / "o")
     assert res.equivalent, res.comparison.summary()

@@ -69,6 +69,8 @@ def load(root_sch: Path, work: Path, netlist: knl.Netlist | None = None) -> Desi
         raise SourceError("; ".join(sch.errors))
     nl = netlist or knl.load(root_sch, work)
     pin_net = nl.pin_net()
+    # a no-connect mark may sit at the end of a wire, not on the pin: the netlist knows the pin
+    open_pins = {(r, p) for nodes in nl.nets.values() if len(nodes) == 1 for r, p, t in nodes if t.endswith("+no_connect")}
     root_tree = sx.parse_file(root_sch)
     design = Design(name=root_sch.stem, root_file=root_sch.name, root_uuid=str(sx.value(root_tree, "uuid", "")),
                     version=str(sx.value(root_tree, "version", "20260306")))
@@ -101,6 +103,7 @@ def load(root_sch: Path, work: Path, netlist: knl.Netlist | None = None) -> Desi
 
     flags: list[tuple[SheetModel, object, object]] = []
     power_values: dict[str, tuple[str, list, object]] = {}
+    hidden_supply: dict[tuple[str, str], str] = {}     # hidden supply pins: KiCad joins them to the net of their name
     for s in sch.sheets:
         tree = trees[id(s)]
         name = s.name.strip("/")
@@ -163,14 +166,17 @@ def load(root_sch: Path, work: Path, netlist: knl.Netlist | None = None) -> Desi
                         sheet=sm, src_rot=int(sym.rot), src_mirror=sym.mirror, lib_fields=_lib_fields(lib_node),
                         units_total=sym.lib.unit_count, order=order)
             for lp in geo.pins:
+                if lp.unit in (0, sym.unit) and lp.hidden and lp.etype == "power_in":
+                    hidden_supply[(sym.ref, lp.number)] = lp.name
                 if lp.unit not in (0, sym.unit) or lp.hidden:
                     continue
                 pin = Pin(part=part, number=lp.number, name=lp.name, lx=lp.x, ly=lp.y, angle=int(lp.angle),
                           etype=lp.etype)
                 x, y = sym.to_sheet(lp.x, lp.y)
-                pin.nc = (round(x * 100), round(y * 100)) in ncs
+                pin.nc = (round(x * 100), round(y * 100)) in ncs or (sym.ref, lp.number) in open_pins
                 nname = pin_net.get((sym.ref, lp.number))
-                if nname is not None and len(nl.nets[nname]) > 1:
+                # a net of one pin exists only if the pin carries a name (a label on a lone pin)
+                if nname is not None and (len(nl.nets[nname]) > 1 or (not pin.nc and not nname.startswith("unconnected-"))):
                     pin.net = net_of(nname)
                     pin.net.pins.append(pin)
                 part.pins.append(pin)
@@ -205,6 +211,21 @@ def load(root_sch: Path, work: Path, netlist: knl.Netlist | None = None) -> Desi
             up = not name.startswith("-")
             net.rail = design.rails[name] = Rail(value=name, lib_id=donor.lib_id, up=up,
                                                  flip=(not up) != donor.flip, synthesized=True)
+
+    # a net that holds hidden supply pins must be drawn with the symbol of their name, or they fall off it
+    for name, nodes in nl.nets.items():
+        names = sorted({hidden_supply[(r, p)] for r, p, _ in nodes if (r, p) in hidden_supply})
+        net = design.nets.get(name)
+        if not names or net is None or (net.rail is not None and net.rail.value in names):
+            continue
+        rail = design.rails.get(names[0])
+        if rail is None and donor is not None:
+            up = not (GROUND_NAME.search(names[0]) or names[0].startswith("-"))
+            rail = Rail(value=names[0], lib_id=donor.lib_id, up=up, flip=(not up) != donor.flip, synthesized=True)
+        if len(names) > 1 or rail is None or names[0] in nl.nets or any(n.rail is rail for n in design.nets.values()):
+            design.warnings.append(f"net {name}: hidden supply pins named {', '.join(names)} cannot be drawn on it")
+            continue
+        net.rail = design.rails[names[0]] = rail
 
     # power flags: which net does each one sit on?
     by_sheet: dict[int, SheetNet] = {}
