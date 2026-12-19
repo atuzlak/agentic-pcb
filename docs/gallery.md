@@ -5,6 +5,9 @@ what the design cost and how far the board got. It is generated from what the ru
 phase states, reviews, cost summary), so a new run, and later every benchmark run, is added with one
 command. Nothing is uploaded by any command here: the site is a folder of plain files.
 
+The public gallery is built from the repository [atuzlak/agentic-pcb-gallery](https://github.com/atuzlak/agentic-pcb-gallery):
+one folder per board, sent as a pull request by whoever designed it (see "Boards from other people" below).
+
 ```bash
 agentic-pcb gallery build          # gallery/entries.yaml + this machine's collection -> build/gallery/
 xdg-open build/gallery/index.html  # preview; the folder works from file:// and under any web address
@@ -29,7 +32,13 @@ The page of a board is one column and deliberately short:
 1. the board: the same cut-out render of the top side at a moderate size, centred (a click enlarges); one quiet
    line instead while there is no PCB;
 2. the name and the one-line description;
-3. one plain list:
+3. the board, computed from its KiCad files (see "Board facts"): one plain list of up to five lines, Board ("38 ×
+   24 mm, 2 layers, 1.6 mm"), Parts ("20 (15 SMD, 5 through-hole), smallest 0603, 60 solder joints"), Power ("5 V,
+   3.3 V"), Chips ("U201 AP62200WU-7 (buck converter)"), Connectors ("J101 USB-C, J301 pin header 1×3"); for a
+   submitted board a sixth, Checks: ERC and DRC as the gallery re-ran them, *verified (re-checked)*. A line is left out
+   when there is nothing to say;
+4. how it was made, one plain list (for a submitted board with a last line Submitted by, and a quiet note under it
+   that these figures are *reported by the submitter*):
 
    | Line | Content |
    |---|---|
@@ -41,7 +50,7 @@ The page of a board is one column and deliberately short:
    | Attempts | tries of all phases, and how many failed the gate checks or the review |
    | Workflow | agentic-pcb version and variant, or the name of the predecessor workflow |
 
-4. one line of links: Specification · Decisions · Reviews · Schematic · Repository · the links the registry
+5. one line of links: Specification · Decisions · Reviews · Schematic · Repository · the links the registry
    names · Data (JSON) · Download all (ZIP), see "The download of a board". Specification and Decisions are the
    project's SPEC.md and DECISIONS.md as pages;
    `reviews.html` lists every review (each attempt, with its verdict) and links the full text; `schematic.html`
@@ -129,7 +138,7 @@ list above, the comparison table has them as columns, and `agentic-pcb costs [--
    | Step | Rule |
    |---|---|
    | in progress | a run exists |
-   | designed | every design phase passed its gate and review: `architecture`, `schematic`, `pcb`, `firmware`, `enclosure`, those the profile has (all phases if it has none of them) |
+   | designed | every design phase passed its gate and review: the run's phases up to its final review, without the release phase and `docs` (`general`: architecture, schematic, pcb, firmware; `general-fine`: requirements, architecture, parts, schematic, simulation, placement, routing, firmware; phases listed after `final`, such as bass-interface's round-1 phases, do not count) |
    | production-ready | phases `release` (`jlcpcb` in older runs) and `final` passed, and the order package holds what the house and assembly mode need: with JLCPCB assembly `gerbers.zip`, `bom.csv`, `cpl.csv` and `stock_check.csv`; with another house `gerbers.zip`, plus `bom.csv` unless `assembly: none`, plus `cpl.csv` for `assembly: house`. The date of the stock data is the newest value of the date column of the stock check (`checked_at`, `date`, …); without such a column it is *not recorded* |
    | ordered, built, measured | stated by the owner, as `true` or a date |
 
@@ -260,15 +269,79 @@ The folder `build/gallery/` is the whole site. Two ways to put it online, both d
   `rsync -av --delete --exclude _shots build/gallery/ <user>@<host>:public_html/agentic-pcb/`
   (or `scp -r`). It then answers under `https://people.ee.ethz.ch/~<user>/agentic-pcb/`. All links are
   relative, so any subfolder works.
-- **GitHub Pages** from the public repository: copy the folder into a branch or a `docs/` folder that Pages
-  serves, and commit it by hand. There is deliberately no workflow that builds and publishes automatically:
-  the entries come from run folders on the owner's machine, and what goes public is the owner's decision.
+- **GitHub Pages** from the gallery repository (atuzlak/agentic-pcb-gallery): its workflow builds the site
+  from the submissions in the repository at every push to `main`, never from a run folder on anyone's machine.
+  A board reaches that repository only as a pull request (see below), so what goes public is still decided by a
+  person: the designer who opens the pull request and the maintainer who merges it.
 
 ## Later, when there are about ten boards
 
 Left out on purpose while there are two boards:
 
 - filters by category and other facets, and pages per category (the category is a plain label in the comparison
-  table for now);
-- boards by other people: a submission flow, `gallery export` (pack an entry for sending) and `gallery check`
-  (verify a received entry before it is listed).
+  table for now).
+
+## Board facts
+
+The board block of a page is computed from the KiCad files (`gallery/boardfacts.py`, the s-expression reader of the
+package; KiCad does not have to be installed). It is stored as `board_facts` in `entry.json`, with the detail
+behind each line.
+
+| Line | From |
+|---|---|
+| Board | the extent of everything on Edge.Cuts (also inside footprints; arcs and circles to their true extent), the copper layers of the layer table, `general.thickness` |
+| Parts | footprints that are SMD or through-hole and fitted: not `board_only`, not DNP. A footprint without a part on it (test pad, net tie, mounting hole, logo: no SMD or through-hole type) is no part; these are counted apart (`parts.not_counted`). The smallest chip size (01005 … 2920) from the footprint names |
+| solder joints | the copper pads of the parts (`pads.solder_joints`); a non-plated hole is a pad of KiCad's but no joint (`pads.total`, `pads.npth`). pilot-01: 62 pads, 2 of them the locating holes of the USB-C connector: 60 joints. These agree with `kicad-cli pcb export stats` where every footprint is a fitted part |
+| Power | supply rails from net names that carry a voltage (`+3V3`, `USB_5V`, `OUT_3V3`, `-7V8_B`, `+3.3V`); a net with a signal word (FB, SENSE, REF, EN, PG, …) is no rail, `VBUS` names no voltage. What the registry, the project's `gallery:` block or a submission states (`power: {input, output, current}`) follows as *stated* |
+| Chips | `U*` (and `IC*`) references with their value, the largest first (by pads), the same value grouped ("2 × OPA1679IDR"); four groups on the page, all in `entry.json`. A plain type (buck converter, op-amp, microcontroller, DAC, …) only where the symbol's library name, description or keywords in the schematic say so; otherwise only the part number |
+| Connectors | `J*` references with a plain kind from the footprint (USB-C, Micro-USB, pin header 1×3, 6.35 mm jack, XLR, JST PH, …; otherwise "connector") |
+
+## Boards from other people
+
+Anyone who designed a board with agentic-pcb can submit it to the gallery repository
+(https://github.com/atuzlak/agentic-pcb-gallery, its README and CONTRIBUTING say how). Nothing is uploaded by a
+command: the submitter copies a folder into a fork and opens a pull request.
+
+```bash
+agentic-pcb gallery export [PROJECT] --out DIR --name "Your Name" [--github HANDLE] [--homepage URL] [--license L]
+agentic-pcb gallery export --registry gallery/entries.yaml --slug bass-interface --out DIR --name …   # a registry entry
+agentic-pcb gallery check DIR [DIR ...] [--kicad auto|yes|no]
+agentic-pcb gallery build --registry gallery.yaml --submissions submissions --out _site [--verify auto|yes|no]
+```
+
+**`export`** writes `DIR/<slug>/` and checks it:
+
+| File | Content |
+|---|---|
+| `submission.yaml` | the submitter as they name themselves (`name` and/or `github`, optional `homepage`; never an e-mail address), `license` (required: from `--license`, the `gallery:` block or the registry), where the KiCad files are, `power` if stated |
+| `entry.json` | the entry as `gallery add` makes it (only whitelisted, masked data of the run), with the licence and the board facts |
+| `img/`, `docs/` | the render of the top side and its smaller copy, the schematic pages (SVG); SPEC.md, DECISIONS.md and the reviews |
+| `kicad/` | the files the check needs: project, root sheet and every sheet it uses, board, design rules, library tables and the libraries they name with `${KIPRJMOD}` (symbols, footprints; no 3D models). Paths into the project are made relative; a KiCad file that still holds private data stops the export |
+| `<slug>.zip` | the download of the board, made as for the site ("The download of a board") |
+
+**`check`** is what the pull request runs (and what `build --submissions` runs for every board):
+
+- the folder: only the files above, of the allowed kinds (pictures .webp/.png/.jpg/.svg, Markdown, KiCad files);
+  at most 25 MB a file, 60 MB and 1500 files in all, 3 MB a picture; no links or hidden files; pictures without
+  EXIF data; SVG without scripts, event handlers or links to elsewhere (a click on a schematic opens the SVG
+  itself on the gallery's address);
+- the schema of `entry.json` (the fields and types the site reads; the category is one of the list; links are
+  http(s)) and of `submission.yaml`; a licence is stated; the submitter has a name or a GitHub handle;
+- privacy, with the rules of the site build: no e-mail address, key or token, home folder path, account,
+  organisation or session id in any file, also inside the archive. User names of a CI runner (root, runner, …)
+  are no private data;
+- ERC (errors) and DRC at every severity with schematic parity and zones refilled, on a copy of `kicad/` (with
+  `--kicad yes` KiCad is required, as in CI). It fails on an ERC error, a DRC error or unconnected item, and on any
+  difference between board and schematic whatever its severity (as the gate `schematic_parity`); warnings are
+  counted. Rules that the project switches off beyond KiCad 10's defaults are named. The result is kept in the
+  build cache for the same files, KiCad version and check.
+
+**`build --submissions`** checks every folder (a folder that fails stops the build: nothing is published), reads
+its `entry.json`, and puts in what the check found: `verified` (KiCad version, date, ERC and DRC counts) and
+`board_facts` from the KiCad files, `submission` (the submitter) and `license` from `submission.yaml`, and the list
+`reported` of the parts of the entry that come from the submitter's run. The collection of this machine is not
+read in this mode; a registry entry without a project only sets the order of the boards (and may add what only
+the maintainer states, `publish: false` hides a board). `site.submit` adds the footer link *Submit a board*.
+
+The gallery repository's workflows run in the official KiCad image (`kicad/kicad:10.0.9`) and install agentic-pcb
+pinned to one commit; see its README.

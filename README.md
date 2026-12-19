@@ -15,7 +15,7 @@ DI and USB audio interface designed by AI agents, built and measured.
 > final review) with Claude Sonnet designing and Claude Opus reviewing, for USD 30.21 of API cost and 2.8 h
 > of agent time; 10 of 18 attempts failed review and were redone, and a person stepped in twice. It has
 > not been built yet. Its predecessor, **bass-interface**, was designed by agents, built and measured.
-> Every board, with method and costs: [the gallery](https://atuzlak.github.io/agentic-pcb-gallery/).
+> Every board, with method and costs: [the gallery](https://atuzlak.github.io/agentic-pcb-gallery/). Designed a board with agentic-pcb? [Submit it](https://github.com/atuzlak/agentic-pcb-gallery/blob/main/CONTRIBUTING.md) (`agentic-pcb gallery export`, then a pull request).
 > The extracted checks reproduce the reference design's results exactly
 > ([docs/regression_bass_interface.md](docs/regression_bass_interface.md)), and the whole loop also runs
 > without a model as a replay ([docs/replay.md](docs/replay.md)). Licence: [Apache-2.0](LICENSE).
