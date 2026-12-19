@@ -15,6 +15,7 @@ dependencies = ["pyyaml>=6"]
 dev = ["pytest>=8"]
 mcp = ["mcp>=2"]
 claude = ["claude-agent-sdk>=0.2"]      # MIT; agent "claude-sdk" (Claude through the Agent SDK)
+gallery = ["pillow>=10"]                # board gallery: resizes pictures and removes their metadata
 
 [project.scripts]
 agentic-pcb = "agentic_pcb.cli:main"
@@ -29,4 +30,4 @@ markers = [
 ]
 
 [tool.setuptools.package-data]
-agentic_pcb = ["data/*"]
+agentic_pcb = ["data/*", "gallery/assets/*"]

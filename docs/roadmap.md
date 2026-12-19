@@ -14,6 +14,8 @@ Living plan of agentic-pcb. The original plan (milestones M0–M4) is `docs/fram
 
 - **General profile (done 2026-12-18):** `profiles/general` is the default for `init`; its SPEC template has no device-type assumptions. Cost limits, layer count, outline and Extended-part limit now come from the `design:` block of the project file and gate the run (`start` refuses while one is missing).
 
+- **Board gallery and cost cards (done 2026-12-19):** `agentic-pcb gallery build` makes a static site of every board from the recorded run data (pictures, method, phases and reviews, cost card with status ladder); a run registers its entry at every finished phase; `agentic-pcb costs` prints the cost card of a project ([gallery.md](gallery.md)). Built locally only, nothing is published automatically. Later, when there are about ten boards: category filters and category pages, boards by other people (submission flow, `gallery export`, `gallery check`).
+
 ## Next
 1. **Proven sub-circuit library.** Blocks that are known to work, so agents reuse them instead of inventing them, with every AI agent (no training).
    - Sources: manufacturer reference designs and application notes; open hardware that was built and sold. Not: unverified GitHub boards, sites whose terms forbid scraping.

@@ -404,7 +404,24 @@ class Driver:
                         outcome[p] = f.result()
                     except Exception as ex:  # noqa: BLE001
                         outcome[p] = self.fail(p, f"driver error: {type(ex).__name__}: {ex}")
+                    if outcome[p][0] == "done":
+                        self.gallery(f"phase {p} done")
         return self.finish(targets, outcome)
+
+    def gallery(self, reason: str) -> None:
+        """Add or update the gallery entry of this project in the collection folder of this machine
+        (docs/gallery.md). A by-product: whatever goes wrong here is logged and never stops the run."""
+        try:
+            from . import gallery
+            info = gallery.register(project=self.e.p)
+            if info is not None:
+                self.e.rec.log("gallery_entry", reason=reason, slug=info.get("slug"),
+                               published=info.get("published"), images=info.get("images"))
+        except Exception as ex:  # noqa: BLE001
+            try:
+                self.e.rec.log("gallery_error", reason=reason, error=f"{type(ex).__name__}: {ex}"[:300])
+            except Exception:  # noqa: BLE001
+                pass
 
     def finish(self, targets: list[str], outcome: dict) -> dict:
         from . import tracking
@@ -424,6 +441,7 @@ class Driver:
         e.rec.log("driver_stop", status=status, reason=reason, phases=st, sessions=self.sessions,
                   wall_s=round(time.time() - self.t0, 1))
         summary = tracking.finish_summary(e)
+        self.gallery(f"run {status}")
         self.out(f"\nrun {e.rec.run_id}: {status.upper()} ({reason})")
         for p in targets:
             a = e.state.data["phases"][p].get("attempts", 0)

@@ -1,0 +1,531 @@
+"""Board gallery (docs/gallery.md): entries from recorded runs, the status ladder, the cost card, the site.
+
+Everything runs with the replay agent on a synthetic design: no model, no network, no KiCad. The site is
+built into a temporary folder and its pages are read back as text.
+"""
+import json
+import re
+import subprocess
+
+import yaml
+from conftest import make_project
+
+from agentic_pcb import driver, gallery
+from agentic_pcb.cli import main
+from agentic_pcb.config import Project
+from agentic_pcb.gallery import costs, markdown
+from agentic_pcb.gates import Engine, review_summary
+
+PHASES = """
+phases:
+  architecture:
+    agent: architect
+    deps: []
+    checks:
+      - {check: nonempty, paths: [docs/arch.md], min_bytes: 10}
+  schematic:
+    agent: schematic
+    deps: [architecture]
+    checks:
+      - {check: exists, paths: [hw/board.sch]}
+      - {check: nonempty, paths: [docs/sch_notes.md], min_bytes: 10}
+  pcb:
+    agent: layout
+    deps: [schematic]
+    checks:
+      - {check: exists, paths: [hw/board.pcb]}
+  firmware:
+    agent: firmware
+    deps: [schematic]
+    checks:
+      - {check: exists, paths: [fw/NOT_NEEDED.md]}
+  jlcpcb:
+    agent: release
+    deps: [pcb, firmware]
+    checks:
+      - {check: exists, paths: [jlcpcb/gerbers.zip, jlcpcb/bom.csv, jlcpcb/cpl.csv, jlcpcb/stock_check.csv]}
+  docs:
+    agent: docs
+    deps: [jlcpcb]
+    checks:
+      - {check: nonempty, paths: [docs/cost_summary.json], min_bytes: 10}
+  final:
+    agent: reviewer
+    deps: [docs]
+    include: [architecture, schematic, pcb, firmware, jlcpcb, docs]
+"""
+
+COST = {"units": 5, "total_chf": 31.0, "per_unit_chf": 6.2,
+        "items": {"pcb_5pcs": 4.0, "assembly_fees": 9.5, "parts": 7.5, "extended_part_fees": 3.0, "shipping": 7.0},
+        "quantity_breaks": [{"units": 20, "per_unit_chf": 3.4, "total_chf": 68.0}]}
+FILES = {
+    "architecture": {"docs/arch.md": "architecture of the synthetic test design\n"},
+    "schematic": {"hw/board.sch": "(sch)\n", "docs/sch_notes.md": "notes on the synthetic schematic\n"},
+    "pcb": {"hw/board.pcb": "(pcb)\n"},
+    "firmware": {"fw/NOT_NEEDED.md": "no firmware in the synthetic design\n"},
+    "jlcpcb": {"jlcpcb/gerbers.zip": "zip\n", "jlcpcb/bom.csv": "Comment,Designator,LCSC\n",
+               "jlcpcb/cpl.csv": "Designator,Layer\n",
+               "jlcpcb/stock_check.csv": "LCSC,stock,qty_needed,checked_at\nC1,900,5,2027-01-08\nC2,70,5,2027-01-09\n"},
+    "docs": {"docs/cost_summary.json": json.dumps(COST)},
+}
+INJECT = [{"phase": "schematic", "attempt": 1, "omit": ["docs/sch_notes.md"]},
+          {"phase": "pcb", "attempt": 1, "review": "FAIL"}]
+USD = 0.25                               # synthetic cost of every session
+
+
+def project(tmp_path, inject=INJECT, usd=USD, extra="", snapshots=False):
+    src = tmp_path / "recorded"
+    for files in FILES.values():
+        for rel, text in files.items():
+            (src / rel).parent.mkdir(parents=True, exist_ok=True)
+            (src / rel).write_text(text)
+    v = {"name": "replay-test", "description": "synthetic design, no model", "require_toolchain_gate": False,
+         "git_snapshots": snapshots, "max_attempts": 3, "budget_usd_per_run": 50,
+         "roles": {"default": {"agent": "replay"}},
+         "replay": {"source": str(src), "inject": list(inject), "synthetic_usd_per_session": usd,
+                    "manifest": {"name": "synthetic test design",
+                                 "phases": {p: {"copy": list(f)} for p, f in FILES.items()}}}}
+    cfg = make_project(tmp_path, PHASES, yaml.safe_dump(v), extra)
+    (cfg.parent / "SPEC.md").write_text("# SPEC: Test supply (prototype v1)\n\n## 1. Purpose\n\n"
+                                        "1. **must** A small board that makes 3.3 V from USB. It has one LED.\n")
+    return cfg
+
+
+def run(cfg, **kw):
+    lines = []
+    e = Engine(Project.load(config=cfg))
+    res = driver.Driver(e, execute=True, out=lines.append, **kw).run()
+    return e, res, "\n".join(lines)
+
+
+def events(e, type_):
+    return [ev for ev in e.rec.events() if ev["type"] == type_]
+
+
+def registry(tmp_path, entries, site=None):
+    f = tmp_path / "entries.yaml"
+    f.write_text(yaml.safe_dump({"site": site or {"title": "Test gallery", "author": "A. Person",
+                                                  "home": "https://example.org/~me/",
+                                                  "repository": "https://example.org/repo"},
+                                 "entries": entries}))
+    return f
+
+
+def build(tmp_path, entries, **kw):
+    out = tmp_path / "site"
+    log = []
+    code = gallery.build(out, registry=registry(tmp_path, entries), log=log.append, **kw)
+    return out, code, "\n".join(log)
+
+
+def text_of(html: str) -> str:
+    return " ".join(re.sub(r"<[^>]+>", " ", html).split())
+
+
+# ------------------------------------------------------------------ status ladder
+
+def phases(**status):
+    return [{"name": n, "status": s, "history": [], "attempts": 1} for n, s in status.items()]
+
+
+FULL = {"files": {"Gerbers": True, "BOM": True, "CPL": True, "stock check": True}, "complete": True,
+        "stock_snapshot": "2027-01-09"}
+
+
+def test_status_ladder_rules():
+    step = lambda ph, pkg=None, flags=None: costs.ladder(ph, pkg, flags or {})["step"]  # noqa: E731
+    # a design phase is open: in progress, whatever else is done
+    assert step(phases(architecture="done", schematic="active", pcb="pending", jlcpcb="pending", final="pending")) \
+        == "in progress"
+    # every design phase passed: designed; the docs phase is not a design phase
+    designed = phases(architecture="done", schematic="done", pcb="done", firmware="done", jlcpcb="active",
+                      docs="pending", final="pending")
+    assert step(designed) == "designed"
+    assert step(designed, FULL) == "designed"                       # files alone are not enough: jlcpcb and final
+    done = phases(architecture="done", schematic="done", pcb="done", firmware="done", jlcpcb="done", docs="done",
+                  final="done")
+    # jlcpcb and final passed, but a file of the order package is missing
+    partial = {"files": {**FULL["files"], "stock check": False}, "complete": False, "stock_snapshot": None}
+    lad = costs.ladder(done, partial, {})
+    assert lad["step"] == "designed"
+    assert "missing in the order package: stock check" in lad["steps"][2]["detail"]
+    assert step(done, None) == "designed"
+    # ... and with the whole package: production-ready, with the date of the stock data
+    lad = costs.ladder(done, FULL, {})
+    assert lad["step"] == "production-ready" and lad["steps"][2]["detail"] == "stock data of 2027-01-09"
+    assert costs.ladder(done, {**FULL, "stock_snapshot": None}, {})["steps"][2]["detail"] \
+        == "date of the stock data not recorded"
+    # the last three steps are what the owner states, with a date where one is given
+    lad = costs.ladder(done, FULL, {"ordered": "2027-01-15", "built": True, "measured": False})
+    assert lad["step"] == "built"
+    assert [(s["name"], s["reached"], s["date"]) for s in lad["steps"][3:]] == [
+        ("ordered", True, "2027-01-15"), ("built", True, None), ("measured", False, None)]
+    assert step(done, FULL, {"ordered": True, "built": True, "measured": "2027-02-01"}) == "measured"
+    # a profile without the usual design phases: every phase has to be done
+    assert step(phases(concept="done", layout="active")) == "in progress"
+    assert step(phases(concept="done", layout="done")) == "designed"
+    assert [s["name"] for s in lad["steps"]] == list(costs.LADDER)
+
+
+def test_order_package_and_stock_date(tmp_path):
+    assert costs.package(tmp_path)["complete"] is False
+    for rel, text in FILES["jlcpcb"].items():
+        (tmp_path / rel).parent.mkdir(exist_ok=True)
+        (tmp_path / rel).write_text(text)
+    pkg = costs.package(tmp_path)
+    assert pkg["complete"] and pkg["stock_snapshot"] == "2027-01-09"       # the newest date of the column
+    (tmp_path / "jlcpcb/stock_check.csv").write_text("LCSC,stock\nC1,5\n")
+    assert costs.package(tmp_path)["stock_snapshot"] is None             # no date column: not recorded, not guessed
+    (tmp_path / "jlcpcb/cpl.csv").unlink()
+    assert costs.package(tmp_path)["files"]["CPL"] is False
+
+
+# ------------------------------------------------------------------ a run in progress
+
+def test_site_of_a_run_in_progress(tmp_path):
+    """Three of seven phases done; one attempt failed its gate, one its review. Pages exist and show that."""
+    cfg = project(tmp_path)
+    e, res, out = run(cfg, until="pcb")
+    assert res["status"] == "target-reached", out
+    site, code, log = build(tmp_path, [{"slug": "test-supply", "project": str(cfg.parent), "category": "Power"}])
+    assert code == 0, log
+    index = (site / "index.html").read_text()
+    page = (site / "boards/test-supply/index.html").read_text()
+    entry = json.loads((site / "boards/test-supply/entry.json").read_text())
+    assert (site / "assets/style.css").is_file() and (site / "assets/gallery.js").is_file()
+
+    # title and purpose come from SPEC.md, the category from the registry
+    assert entry["title"] == "Test supply (prototype v1)"
+    assert entry["description"] == "A small board that makes 3.3 V from USB."
+    for html in (index, page):
+        assert "Test supply (prototype v1)" in html and "Power" in html
+    # in progress (the firmware phase is a design phase and has not run), 3 of 7
+    assert entry["status"]["stage"] == "in progress" and entry["status"]["phases_done"] == 3
+    assert "3 of 7 phases" in text_of(index) and "in progress" in text_of(index)
+    assert "3 of 7 phases done" in text_of(page)
+    # the history of the two phases that needed a second attempt, in order
+    hist = {p["name"]: [h["result"] for h in p["history"]] for p in entry["phases"]}
+    assert hist["schematic"] == ["CHECKS FAIL", "PASS"] and hist["pcb"] == ["FAIL", "PASS"]
+    assert hist["architecture"] == ["PASS"] and hist["jlcpcb"] == []
+    t = text_of(page)
+    assert re.search(r"✗ FAIL → ✓ PASS", t) and re.search(r"✗ gate failed → ✓ PASS", t)
+    assert "not started" in t and "no review yet" in t
+    # cost: 3 work + 2 repeated work + 4 review sessions at USD 0.25
+    sessions = len(events(e, "session_start"))
+    assert sessions == 9 and entry["numbers"]["api_cost"]["usd"] == sessions * USD
+    assert f"USD {sessions * USD:.2f}" in index and f"USD {sessions * USD:.2f}" in page
+    assert "synthetic" in entry["numbers"]["api_cost"]["note"]
+    # method: the agent, the variant, attempts, budget cap
+    assert "replay agent (no model)" in t and "replay-test" in t and "USD 50 per run" in t
+    assert entry["method"]["human_inputs"]["total"] == 0
+    # what a later phase will produce is "not yet", and pictures have a placeholder
+    assert "not yet" in t and "Board renders: the pcb phase" not in t          # pcb is done: no KiCad file to render
+    assert "Schematic pages" in t
+    # the reviews are copied as pages and linked (the failed one is gone: this fixture keeps no git snapshots)
+    docs = sorted(p.name for p in (site / "boards/test-supply/docs").iterdir())
+    assert docs == ["review-architecture-a1.html", "review-pcb-a2.html", "review-schematic-a2.html", "spec.html"]
+    assert 'href="docs/review-pcb-a2.html"' in page
+    # footer, and only relative links inside the site
+    assert 'href="https://example.org/~me/"' in index and 'href="https://example.org/repo"' in index
+    for html in (index, page, (site / "boards/test-supply/docs/spec.html").read_text()):
+        for link in re.findall(r'(?:href|src)="([^"]+)"', html):
+            assert not link.startswith("/") and "file:" not in link, link
+            assert link.startswith(("https://example.org", "../", "boards/", "assets/", "docs/", "img/",
+                                    "entry.json", "index.html")), link
+        assert str(tmp_path) not in html
+    assert str(tmp_path) not in json.dumps(entry)
+    assert gallery.privacy_scan(site) == []
+
+    # the run goes on: a rebuild picks up the new phases
+    e, res, out = run(cfg)
+    assert res["status"] == "complete", out
+    site, code, log = build(tmp_path, [{"slug": "test-supply", "project": str(cfg.parent)}])
+    assert code == 0, log
+    assert "7 of 7 phases done" in text_of((site / "boards/test-supply/index.html").read_text())
+
+
+def test_failed_review_is_read_from_the_commit_of_the_next_attempt(tmp_path):
+    """The driver commits every attempt. The review file is overwritten by the next review, so the text of a
+    failed review is taken from the commit that still holds it (read with `git show`, nothing is checked out)."""
+    cfg = project(tmp_path, snapshots=True, inject=[{"phase": "architecture", "attempt": 1, "review": "FAIL"}])
+    root = cfg.parent
+    git = ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@localhost"]
+    subprocess.run(git + ["init", "-q"], check=True)
+    (root / ".gitignore").write_text("build/\n.agentic-pcb/\n")
+    subprocess.run(git + ["add", "-A"], check=True)
+    subprocess.run(git + ["commit", "-q", "-m", "init"], check=True)
+    e, res, out = run(cfg, until="architecture")
+    assert res["status"] == "target-reached", out
+    head = subprocess.run(git + ["rev-parse", "HEAD"], capture_output=True, text=True).stdout
+    dest = tmp_path / "entry"
+    entry = gallery.snapshot_run(root, dest)
+    hist = entry["phases"][0]["history"]
+    assert [(h["result"], h.get("doc")) for h in hist] == [("FAIL", "docs/review-architecture-a1.md"),
+                                                          ("PASS", "docs/review-architecture-a2.md")]
+    assert (dest / "docs/review-architecture-a1.md").read_text().rstrip().endswith("VERDICT: FAIL")
+    assert (dest / "docs/review-architecture-a2.md").read_text().rstrip().endswith("VERDICT: PASS")
+    # the project was only read
+    assert subprocess.run(git + ["rev-parse", "HEAD"], capture_output=True, text=True).stdout == head
+    assert subprocess.run(git + ["status", "--porcelain"], capture_output=True, text=True).stdout == ""
+
+
+# ------------------------------------------------------------------ cost card
+
+def test_cost_card_of_a_finished_run(tmp_path, capsys):
+    cfg = project(tmp_path)
+    e, res, out = run(cfg)
+    assert res["status"] == "complete", out
+    entry = gallery.snapshot_run(cfg.parent, None)                     # reads only: nothing is written
+    card = entry["cost_card"]
+    sessions = len(events(e, "session_start"))
+
+    # design cost: the numbers of `summary`, split by role, model and phase; failed attempts are part of it
+    d = card["design"]
+    assert d["api_usd"] == e.summary()["cost_usd"] == sessions * USD
+    assert round(sum(d["by_phase"].values()), 4) == d["api_usd"] == round(sum(d["by_role"].values()), 4)
+    assert d["by_phase"]["pcb"] == 4 * USD                             # work, review FAIL, work, review PASS
+    assert d["by_phase"]["schematic"] == 3 * USD                       # work (gate failed), work, review
+    assert d["failed_attempts_usd"] == 3 * USD                         # schematic attempt 1, pcb attempt 1
+    assert (d["attempts"], d["failed_attempts"], d["human_inputs"]) == (9, 2, 0)
+    assert d["sessions"]["total"] == sessions
+    # status: every phase passed and the order package is there
+    assert card["status"]["step"] == "production-ready"
+    ready = card["status"]["steps"][2]
+    assert ready["reached"] and ready["detail"] == "stock data of 2027-01-09"
+    # manufacturing: what docs/cost_summary.json says, nothing more
+    m = card["manufacturing"]
+    assert (m["kind"], m["currency"], m["units"], m["per_unit"], m["total"]) == ("estimate", "CHF", 5, 6.2, 31.0)
+    assert m["items"] == COST["items"] and m["invoice"] is None
+    assert m["quantity_breaks"] == [{"units": 20, "per_unit": 3.4, "total": 68.0}]
+    # total: two currencies stay side by side
+    tot = card["total"]
+    assert [(p["amount"], p["currency"]) for p in tot["parts"]] == [(sessions * USD, "USD"), (31.0, "CHF")]
+    assert tot["sum"] is None and tot["complete"] and "not converted" in tot["note"]
+
+    # the command prints the same card
+    assert main(["--config", str(cfg), "costs", "--json"]) == 0
+    printed = json.loads(capsys.readouterr().out)
+    assert printed["design"]["api_usd"] == d["api_usd"] and printed["status"]["step"] == "production-ready"
+    assert main(["--config", str(cfg), "costs"]) == 0
+    text = capsys.readouterr().out
+    assert "Status: production-ready" in text and "per unit            CHF 6.20" in text
+    assert "at 20 units: CHF 3.40 per unit" in text and f"USD {sessions * USD:.2f} (design, API cost)" in text
+
+    # the owner states the order and the invoice (registry): ladder, invoice and a total in one currency
+    site, code, log = build(tmp_path, [{"slug": "test-supply", "project": str(cfg.parent), "ordered": "2027-01-15",
+                                        "built": True,
+                                        "invoice": {"total": 41.2, "currency": "USD", "units": 5,
+                                                    "date": "2027-01-15", "note": "boards and parts"}}])
+    assert code == 0, log
+    entry = json.loads((site / "boards/test-supply/entry.json").read_text())
+    assert entry["status"]["stage"] == "built"
+    tot = entry["cost_card"]["total"]
+    assert tot["sum"] == round(sessions * USD + 41.2, 2) and tot["currency"] == "USD" and not tot["note"]
+    t = text_of((site / "boards/test-supply/index.html").read_text())
+    assert "Cost card" in t and "Total to first working batch" in t
+    assert "✓ production-ready" in t and "✓ ordered 2027-01-15" in t and "✓ built" in t and "○ measured" in t
+    assert "stock data of 2027-01-09" in t
+    assert "CHF 6.20 estimate" in t and "CHF 31.00 estimate" in t and "At 20 units" in t
+    assert "USD 41.20 on 2027-01-15" in t and f"Total USD {sessions * USD + 41.2:.2f}" in t
+    assert "extended part fees" in t                                   # the breakdown of the cost summary
+    index = text_of((site / "index.html").read_text())
+    assert "Total to first batch" in index and "USD 41.20 invoice" in index
+
+
+def test_cost_card_before_any_cost_is_known(tmp_path, capsys):
+    cfg = project(tmp_path, usd=0.0)
+    assert main(["--config", str(cfg), "costs"]) == 0                  # not even started
+    text = capsys.readouterr().out
+    assert "Status: in progress" in text and "not yet: docs/cost_summary.json" in text
+    card = gallery.snapshot_run(cfg.parent, None)["cost_card"]
+    assert card["manufacturing"] is None and card["total"]["sum"] is None
+    assert card["total"]["missing"] == ["design cost", "manufacturing cost"]
+    assert not (cfg.parent / ".agentic-pcb").exists()                  # the command wrote nothing
+
+
+# ------------------------------------------------------------------ the driver registers the entry
+
+def test_run_registers_its_entry_at_every_milestone(tmp_path, monkeypatch):
+    coll = tmp_path / "collection"
+    monkeypatch.setenv(gallery.ENV, str(coll))
+    cfg = project(tmp_path, extra="gallery:\n  title: Bench supply\n  category: Power\n")
+    e, res, out = run(cfg, until="schematic")
+    assert res["status"] == "target-reached", out
+    entry = gallery.load_entry(coll / "proj")
+    assert entry["title"] == "Bench supply" and entry["category"] == "Power"
+    assert entry["status"]["phases_done"] == 2 and entry["status"]["stage"] == "in progress"
+    assert [g["reason"] for g in events(e, "gallery_entry")] == ["phase architecture done", "phase schematic done",
+                                                                "run target-reached"]
+    e, res, out = run(cfg)
+    assert res["status"] == "complete", out
+    entry = gallery.load_entry(coll / "proj")
+    assert entry["status"]["complete"] and entry["status"]["stage"] == "production-ready"
+    assert not events(e, "gallery_error")
+    # the site is built from the collection alone; the folder that names the project's place stays behind
+    out_dir = tmp_path / "site"
+    assert gallery.build(out_dir, collections=[coll], log=lambda s: None) == 0
+    assert "Bench supply" in (out_dir / "index.html").read_text()
+    assert not list(out_dir.rglob(".origin")) and gallery.privacy_scan(out_dir) == []
+    # by hand: the same entry
+    assert main(["gallery", "add", str(cfg.parent), "--to", str(tmp_path / "other")]) == 0
+    assert gallery.load_entry(tmp_path / "other" / "proj")["status"]["complete"]
+    assert main(["gallery", "list", "--entries", str(coll)]) == 0
+    # the project folder is on another machine: the entry of the collection, with what the registry states
+    site, code, log = build(tmp_path, [{"slug": "proj", "project": str(tmp_path / "elsewhere" / "proj"),
+                                        "ordered": "2027-01-15", "description": "From the collection.",
+                                        "invoice": {"total": 40, "currency": "USD"}}], collections=[coll])
+    assert code == 0 and "using the entry of the collection" in log
+    entry = json.loads((site / "boards/proj/entry.json").read_text())
+    assert entry["status"]["stage"] == "ordered" and entry["description"] == "From the collection."
+    assert entry["cost_card"]["manufacturing"]["invoice"]["total"] == 40.0
+    assert entry["cost_card"]["manufacturing"]["per_unit"] == 6.2          # the estimate stays next to the invoice
+
+
+def test_broken_gallery_folder_never_breaks_a_run(tmp_path, monkeypatch):
+    blocker = tmp_path / "not-a-folder"
+    blocker.write_text("a file where the collection folder should be\n")
+    monkeypatch.setenv(gallery.ENV, str(blocker))
+    cfg = project(tmp_path)
+    e, res, out = run(cfg)
+    assert res["status"] == "complete" and res["exit"] == 0, out
+    assert {p: s["status"] for p, s in e.state.data["phases"].items()} == dict.fromkeys(e.state.data["phases"], "done")
+    errors = events(e, "gallery_error")
+    assert len(errors) == 8 and not events(e, "gallery_entry")          # seven phases and the end of the run
+    assert blocker.read_text().startswith("a file")
+
+
+def test_error_inside_the_gallery_code_never_breaks_a_run(tmp_path, monkeypatch):
+    monkeypatch.setenv(gallery.ENV, str(tmp_path / "collection"))
+
+    def boom(*a, **kw):
+        raise RuntimeError("renderer crashed")
+    monkeypatch.setattr(gallery, "register", boom)
+    cfg = project(tmp_path, inject=[])
+    e, res, out = run(cfg)
+    assert res["status"] == "complete" and res["exit"] == 0, out
+    assert "renderer crashed" in events(e, "gallery_error")[0]["error"]
+
+
+def test_publish_false_keeps_a_project_out(tmp_path, monkeypatch):
+    coll = tmp_path / "collection"
+    monkeypatch.setenv(gallery.ENV, str(coll))
+    cfg = project(tmp_path, inject=[], extra="gallery:\n  publish: false\n")
+    e, res, out = run(cfg, until="architecture")
+    assert res["status"] == "target-reached", out
+    assert not (coll / "proj").exists()
+    assert events(e, "gallery_entry")[0]["published"] is False
+    # the registry can keep a board out as well
+    site, code, log = build(tmp_path, [{"slug": "proj", "project": str(cfg.parent), "publish": False}],
+                            collections=[coll])
+    assert code == 0 and "No boards yet" in (site / "index.html").read_text()
+    # switched off: nothing is written, nothing is logged
+    monkeypatch.setenv(gallery.ENV, "off")
+    cfg2 = project(tmp_path / "second", inject=[])
+    e, res, out = run(cfg2, until="architecture")
+    assert not events(e, "gallery_entry") and not events(e, "gallery_error")
+
+
+def test_init_writes_the_gallery_block(tmp_path):
+    root = tmp_path / "new"
+    assert main(["init", str(root)]) == 0
+    block = yaml.safe_load((root / "agentic-pcb.yaml").read_text())["gallery"]
+    assert block == {"title": "new", "description": "", "category": "Other", "publish": True}
+    meta = gallery.entry.project_meta({"gallery": {**block, "ordered": "2027-01-15"}}, root)
+    assert meta["ordered"] == "2027-01-15" and meta["publish"] is True
+    # a project file from before the gallery has no block and still works
+    assert gallery.entry.project_meta({}, root)["title"] == "new"
+
+
+# ------------------------------------------------------------------ a design without a run log
+
+def predecessor(tmp_path):
+    root = tmp_path / "old-design"
+    (root / "state").mkdir(parents=True)
+    (root / "reviews").mkdir()
+    (root / "docs").mkdir()
+    (root / "state/phases.json").write_text(json.dumps({
+        "schematic": {"status": "done", "deps": [], "done_at": "2026-11-20T19:50:00"},
+        "pcb": {"status": "done", "deps": ["schematic"]}, "jlcpcb": {"status": "done", "deps": ["pcb"]},
+        "final": {"status": "done", "deps": ["jlcpcb"]}}))
+    (root / "reviews/schematic.md").write_text("# Review: schematic (attempt 2)\n\n## Summary\n\nThe second attempt "
+                                               "fixes the supply sequencing that failed before.\n\nVERDICT: PASS\n")
+    (root / "reviews/pcb.md").write_text("# Review: pcb (attempt 1)\n\nNo finding.\n\nVERDICT: PASS\n")
+    (root / "docs/cost_summary.json").write_text(json.dumps({"units": 5, "total_chf": 312.48, "per_unit_chf": 62.5,
+                                                             "items": {"main_pcb": 12.6, "parts": 52.89}}))
+    return {"slug": "old-design", "kind": "predecessor", "project": str(root), "title": "Old design v1",
+            "description": "Designed before agentic-pcb existed.", "category": "Audio",
+            "workflow": {"label": "predecessor workflow", "note": "Not an agentic-pcb run."},
+            "review_history": "from-attempt-number", "ordered": "2026-11-27", "built": True, "measured": True,
+            "invoice": {"total": 143.06, "currency": "USD", "source": "paper"},
+            "method": {"harness": [{"name": "Claude Code", "version": None}], "models": ["Model A", "Model B"],
+                       "human_inputs": {"total": 18}, "source": "published paper"},
+            "numbers": {"api_cost": {"usd": 500, "approx": True, "billed": False,
+                                     "label": "design, equivalent at API list prices (not billed)"},
+                        "time": {"active_s": 70560, "wall_text": "several days"}},
+            "facts": [{"group": "Measured", "label": "Dynamic range", "value": "98.1 dB", "source": "paper"}]}
+
+
+def test_predecessor_entry_states_what_was_not_recorded(tmp_path):
+    site, code, log = build(tmp_path, [predecessor(tmp_path)])
+    assert code == 0, log
+    entry = json.loads((site / "boards/old-design/entry.json").read_text())
+    page = (site / "boards/old-design/index.html").read_text()
+    t = text_of(page)
+    assert entry["workflow"]["kind"] == "predecessor" and "predecessor workflow" in t and "Not an agentic-pcb run." in t
+    # phases and review results come from the project's files
+    hist = {p["name"]: [(h["result"], bool(h.get("inferred"))) for h in p["history"]] for p in entry["phases"]}
+    assert hist["schematic"] == [("FAIL", True), ("PASS", False)] and hist["pcb"] == [("PASS", False)]
+    assert hist["final"] == []                                          # no review file: nothing is made up
+    assert "Review not kept." in t and "The second attempt fixes the supply sequencing" in t
+    assert "Only the last review of a phase is kept" in t
+    # what no document states is "not recorded"
+    assert "Claude Code , version not recorded" in t.replace("Code,", "Code ,")
+    assert entry["numbers"]["sessions"] is None and re.search(r"Sessions not recorded", t)
+    assert re.search(r"in attempts that failed not recorded", t)
+    # ladder: no order package in this folder, so the stated steps carry the status
+    assert entry["status"]["stage"] == "measured" and "✓ ordered 2026-11-27" in t
+    assert not entry["status"]["ladder"]["steps"][2]["reached"]
+    # cost: the estimate of the project, the invoice, and a design cost that was never billed
+    assert "CHF 62.50" in t and "CHF 312.48" in t and "USD 143.06" in t
+    assert "USD 500 not billed" in t and "Total about USD 643" in t
+    assert "Dynamic range" in t and "98.1 dB" in t
+    assert not (site / "boards/old-design/docs").exists()                # nothing is copied out of such a project
+    assert str(tmp_path) not in page and str(tmp_path) not in json.dumps(entry)
+
+
+# ------------------------------------------------------------------ safety of the generated pages
+
+def test_markdown_is_escaped_and_loads_nothing():
+    html = markdown.render("# T\n\n<script>alert(1)</script> [x](javascript:alert(1)) ![pic](https://x.org/y.png)\n\n"
+                           "| a | b |\n|---|---|\n| <b>1</b> | [ok](https://example.org/) |\n")
+    assert "<script" not in html and "javascript:" not in html.replace("(javascript:alert(1))", "")
+    assert 'href="javascript' not in html and "<img" not in html and "<b>" not in html
+    assert '<a href="https://example.org/"' in html and "<table>" in html
+
+
+def test_private_paths_stop_the_build(tmp_path):
+    spec = predecessor(tmp_path)
+    spec["description"] = "Files are in /home/somebody/secret-design."
+    site, code, log = build(tmp_path, [spec])
+    assert code == 1 and "PRIVATE DATA" in log and "/home/somebody" in log
+
+
+def test_missing_project_is_an_error_unless_skipped(tmp_path):
+    entries = [{"slug": "gone", "project": str(tmp_path / "nowhere")}]
+    site, code, log = build(tmp_path, entries)
+    assert code == 2 and "project folder not found" in log and not (site / "index.html").exists()
+    site, code, log = build(tmp_path, entries, skip_missing=True)
+    assert code == 0 and "No boards yet" in (site / "index.html").read_text()
+    # a folder that this command did not make is not overwritten
+    other = tmp_path / "mine"
+    other.mkdir()
+    (other / "keep.txt").write_text("x")
+    assert main(["gallery", "build", "--out", str(other), "--registry", str(registry(tmp_path, []))]) == 2
+    assert (other / "keep.txt").read_text() == "x"
+
+
+def test_review_summary_is_a_sentence_of_the_review_or_nothing():
+    assert review_summary("# Review\n\n## Summary\n\nAll limits are met and the layout follows the plan. More.\n\n"
+                          "VERDICT: PASS\n") == "All limits are met and the layout follows the plan."
+    assert review_summary("# Review\n\n| a | b |\n|---|---|\n\nVERDICT: FAIL\n") == ""
+    assert review_summary("") == ""

@@ -146,6 +146,19 @@ def cmd_budget(a):
     return 0
 
 
+def cmd_costs(a):
+    """Read-only: the numbers of `summary` (event log), the phase states, docs/cost_summary.json and the
+    `gallery:` block of the project file. Writes nothing."""
+    from .gallery import costs, snapshot_run
+    entry = snapshot_run(None, None, project=_project(a))
+    if a.json:
+        print(json.dumps({"slug": entry["slug"], "title": entry["title"], **entry["cost_card"]}, indent=1,
+                         ensure_ascii=False))
+    else:
+        print(costs.format_card(entry))
+    return 0
+
+
 def cmd_usage(a):
     e = _engine(a)
     from .budget import usage_from_claude_json
@@ -298,6 +311,9 @@ def cmd_init(a):
                  + yaml.safe_dump({"design": design}, sort_keys=False, allow_unicode=True))
     if extra:
         text += "\n" + yaml.safe_dump(extra, sort_keys=False, allow_unicode=True)
+    if "gallery" not in extra:                       # how the board is listed in the gallery (docs/gallery.md)
+        from .gallery import init_block
+        text += init_block(root, extra, a.profile)
     cfg.write_text(text)
     spec = prof_file(str(profile.get("spec_template") or "spec_template.md"))
     if spec.is_file() and not (root / "SPEC.md").exists():
@@ -376,6 +392,9 @@ def main(argv=None):
     if args[:1] == ["parts"]:                  # own argument parser; needs no project
         from . import parts
         return parts.main(args[1:])
+    if args[:1] == ["gallery"]:                # own argument parser; needs no project
+        from .gallery import cli as gallery_cli
+        return gallery_cli.main(args[1:])
     ap = argparse.ArgumentParser(prog="agentic-pcb", description=__doc__)
     ap.add_argument("--version", action="version", version=__version__)
     ap.add_argument("--config", help="project file (default: agentic-pcb.yaml in the current folder or above)")
@@ -422,6 +441,11 @@ def main(argv=None):
     add("budget", cmd_budget, "cost of this run and this month against the caps")
     add("parts", None, "read-only look-ups in a local JLCPCB parts catalogue: "
                        "`agentic-pcb parts search|show|info --help`")
+    add("gallery", None, "website of the boards designed so far, built from recorded run data: "
+                         "`agentic-pcb gallery build|add|list --help`")
+    p = add("costs", cmd_costs, "cost card of this device: design cost, status ladder, manufacturing cost, "
+                                "total to the first working batch")
+    p.add_argument("--json", action="store_true")
     p = add("usage", cmd_usage, "record usage (claude -p JSON result or a usage block) in the cost ledger")
     p.add_argument("--role", default="orchestrator")
     p.add_argument("--model", default="")

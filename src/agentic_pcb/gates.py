@@ -27,6 +27,38 @@ def review_findings(text: str) -> list[dict]:
     return out[:200]
 
 
+def review_summary(text: str) -> str:
+    """The reviewer's own summary in one or two sentences: the start of the review's summary or conclusion
+    section, else of a closing paragraph right before the verdict. '' when the review has neither."""
+    import re
+    try:
+        lines = [l.strip() for l in text.splitlines()]
+        para: list[str] = []
+        head = next((i for i, l in enumerate(lines)
+                     if re.match(r"^#{1,6}\s*(\d+[.)]?\s*)?(summary|conclusion|overall)\b", l, re.I)), None)
+        if head is not None:
+            for l in lines[head + 1:]:
+                if not l and para or l.startswith(("#", "|", "```", "VERDICT:")):
+                    break
+                if l:
+                    para.append(re.sub(r"^([-*]|\d+[.)])\s+", "", l))
+        else:
+            end = next((i for i in range(len(lines) - 1, -1, -1) if lines[i].startswith("VERDICT:")), len(lines))
+            i = end - 1
+            while i >= 0 and not lines[i]:
+                i -= 1
+            while i >= 0 and lines[i]:
+                para.insert(0, lines[i])
+                i -= 1
+            if not para or para[0].startswith(("#", "|", "-", "*", ">", "```")) or re.match(r"^\d+[.)]\s", para[0]):
+                return ""
+        s = re.sub(r"\*\*|`", "", " ".join(para)).strip()
+        m = re.match(r"(.{40,}?[.!?])(\s|$)", s)
+        return (m.group(1) if m else s)[:300]
+    except Exception:  # noqa: BLE001  a summary is a convenience of the record, never a reason to fail
+        return ""
+
+
 class Engine:
     def __init__(self, project: Project):
         self.p = project
@@ -144,8 +176,9 @@ class Engine:
         if v in ("VERDICT: PASS", "VERDICT: FAIL"):
             a = self.state.data["phases"][phase].get("attempts", 0) + 1
             self.state.set(phase, attempts=a, last_verdict=v)
+            text = self.review_path(phase).read_text()
             self.rec.log("review_verdict", phase=phase, verdict=v.split()[-1], attempt=a,
-                         findings=review_findings(self.review_path(phase).read_text()))
+                         summary=review_summary(text), findings=review_findings(text))
         return v
 
     def record_check_failure(self, phase: str, failed: list[str]) -> int:

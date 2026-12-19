@@ -40,7 +40,7 @@ Every event has `t` (UTC ISO time), `type` and `run`.
 | `phase_start`, `attempt` | phase, attempt, snapshot commit | `review` |
 | `check` | phase, ok, passed, failed, warnings, results (check, ok, name, detail) | `check`, `done`, `review` |
 | `review_launch` | phase, attempt, role, agent, model, effort, dry_run, prompt hash | `review` |
-| `review_verdict` | phase, attempt, verdict, findings (severity, text) | `verdict`, `review --execute` |
+| `review_verdict` | phase, attempt, verdict, summary (the first sentence of the review's summary or closing paragraph, empty if it has none), findings (severity, text) | `verdict`, `review --execute` |
 | `phase_done`, `phase_blocked`, `run_complete` | phase, attempts, cost | `done` |
 | `model_call` | model, tokens, latency, stop reason, refusal, session, sidechain | ingestion |
 | `usage` | role, model, USD, priced, tokens by class, source | ingestion, `claude -p` results |
@@ -56,6 +56,7 @@ Every event has `t` (UTC ISO time), `type` and `run`.
 | `attempt_checks_failed` | phase, attempt, failed checks (a work session that leaves the gate failing counts as an attempt) | `run --execute` |
 | `phase_commit` | phase, kind (attempt, done), commit, message | `run --execute` |
 | `post_step` | phase, attempt, step, ok, adopted, reason | `run --execute` |
+| `gallery_entry`, `gallery_error` | reason (phase done, run status), slug, published, pictures / error text: the entry of the board gallery was written, or could not be (never stops a run; [gallery.md](gallery.md)) | `run --execute` |
 | `usage_unknown`, `driver_error` | agent without a usage parser / why the driver stopped | `run --execute` |
 
 Human prompts are classified by simple rules (`guard.classify_prompt`): "continue"-type nudges, setup

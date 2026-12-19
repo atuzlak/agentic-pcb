@@ -1,0 +1,123 @@
+# Registry of the board gallery (docs/gallery.md). `agentic-pcb gallery build` reads this file.
+#
+# A run entry names a project folder; everything shown is read from what the run recorded. Add only what a
+# tool cannot know: a one-line description, the category, and the steps you state yourself (ordered, built,
+# measured: true or a date; invoice). Paths start with ~ or are relative to this file: no machine paths here.
+# Projects that are not on this machine are taken from the collection folder, or skipped with --skip-missing.
+
+site:
+  title: "agentic-pcb board gallery"
+  lead: "Electronic boards designed by AI agents from a written specification, with the method, the cost and the outcome of every design."
+  intro: |
+    **agentic-pcb** is a workflow in which AI agents design a small electronic device from a written
+    specification, phase by phase: architecture, schematic, board, firmware, order package, documents. A phase
+    counts as done only when its automatic checks pass and an independent reviewer agent passes it, and every
+    step, attempt and cost is recorded. This page is generated from those records; nothing on it is typed in
+    by hand except the facts marked as stated, each with its source.
+
+    **pilot-01** is the first run with models and is still in progress: its page shows the phases reached so
+    far and is rebuilt as the run goes on. **bass-(inter)face** was designed with the predecessor of
+    agentic-pcb, a workflow orchestrated by hand in Claude Code; it was built and measured, and it is
+    described on its [project page](https://people.ee.ethz.ch/~atuzlak/ai-hardware/).
+  author: "Aleksandar Tuzlak"
+  home: "https://people.ee.ethz.ch/~atuzlak/"
+  repository: "https://github.com/atuzlak/agentic-pcb"
+
+entries:
+  - slug: pilot-01
+    project: ~/agentic-runs/pilot-01
+    category: Power
+    description: "A small board that turns the 5 V of a USB-C port into a protected 3.3 V supply for breadboard and bench circuits."
+
+  # Not an agentic-pcb run: the design that came before it. Phases, review results, the order package and the
+  # cost estimate are read from the project's files. Everything else is stated here, each value with the
+  # published document it comes from. Pictures: only files of the public copy of the project.
+  - slug: bass-interface
+    kind: predecessor
+    project: ~/bass-interface
+    images_from: ~/bass-interface-public
+    title: "bass-(inter)face prototype v1"
+    description: "USB audio interface for electric bass: instrument input, two line outputs, headphone output, designed by AI agents from a written specification, built and measured."
+    category: Audio
+    repository: "https://github.com/atuzlak/bass-interface"
+    workflow:
+      label: "predecessor workflow"
+      note: "Not an agentic-pcb run. A Claude Code session followed the phase rules of the project's CLAUDE.md by hand: one agent per phase, automatic checks, an independent reviewer agent, at most five attempts per phase. agentic-pcb was written afterwards from this procedure."
+    review_history: from-attempt-number
+    max_attempts: 5
+    status_note: "One unit was built and measured. This is the second design run (cost first); a first, more expensive version was never ordered."
+    ordered: "2026-11-27"
+    built: "11–14 Dec 2026"
+    measured: "11–14 Dec 2026"
+    invoice:
+      total: 143.06
+      currency: USD
+      note: "Five bare boards, two of them assembled by JLCPCB with parts, express shipping, through-hole parts from LCSC; without import tax. One board was completed by hand and measured."
+      source: "paper, Results: time, tokens and cost"
+    limits:
+      text: "unit cost at most CHF 80 (target CHF 60) at 5 finished units with enclosure; one board of at most 100 × 100 mm, 4 copper layers; at most 15 Extended part types"
+    method:
+      source: "Published paper (Can a current AI model design real hardware?, 2026: design procedure and tools table) and the README of the public repository."
+      harness:
+        - {name: "Claude Code", version: null}
+      models: ["Claude Fable 5.2", "Claude Opus 5.5"]
+      roles:
+        - role: "design agents and reviewer"
+          agent: "Claude Code"
+          model: "Claude Fable 5.2"
+          effort: null
+          note: "architecture, schematic, simulations with limits, board layout, firmware, most of the manufacturing data; 52 % of the model calls"
+        - role: "design agents and reviewer"
+          agent: "Claude Code"
+          model: "Claude Opus 5.5"
+          effort: null
+          note: "moved two capacitors, tolerance simulation, completed the manufacturing data and the documents; 48 % of the model calls"
+      human_inputs:
+        total: 18
+        by_kind: {"continue": 10, "started a stage": 4, "command, such as the choice of model": 3, "asked about progress": 1}
+        note: "None concerned the circuit, the placement or the routing."
+    numbers:
+      source: "Published paper, Results: time, tokens and cost."
+      api_cost:
+        usd: 500
+        approx: true
+        billed: false
+        label: "design, equivalent at API list prices (not billed)"
+        note: "Not billed per use: the work ran on a subscription. This is what the processed tokens would cost at API list prices; a lower bound for a design from nothing, because earlier work was reused."
+        source: "paper, Results: time, tokens and cost"
+      time:
+        active_s: 70560
+        wall_text: "several days"
+        note: "19.6 h working time of the models: the sum of the gaps between log entries that are shorter than 15 minutes."
+      tokens:
+        total: 733000000
+        note: "733 million tokens processed, of which 3.7 million written; mostly the same project files, read again at every step."
+      manufacturing:
+        note: "Estimate made before the order, for the finished unit with enclosure, panels, knobs, shipping, Swiss import VAT and clearance."
+    images:
+      - {file: images/photo_front.jpg, kind: photo, caption: "The assembled board, top side (photo)"}
+      - {file: images/photo_back.jpg, kind: photo, caption: "The assembled board, bottom side (photo)"}
+      - {file: images/render_top_dark.jpg, kind: render, caption: "Render of the board, top side"}
+      - {file: images/render_bottom_dark.jpg, kind: render, caption: "Render of the board, bottom side"}
+      - {file: docs/figures/workflow.png, kind: figure, caption: "How the design was made: the loop of every phase, and the timeline of both design runs with the review results"}
+    links:
+      - {label: "Paper: Can a current AI model design real hardware? (PDF)", url: "https://github.com/atuzlak/bass-interface/blob/main/paper/can-ai-design-hardware.pdf"}
+      - {label: "Paper and data on Zenodo (DOI 10.5281/zenodo.25204622)", url: "https://doi.org/10.5281/zenodo.25204622"}
+      - {label: "Project page with the measurements", url: "https://people.ee.ethz.ch/~atuzlak/ai-hardware/"}
+      - {label: "Specification (SPEC.md)", url: "https://github.com/atuzlak/bass-interface/blob/main/SPEC.md"}
+      - {label: "Reviews of every phase", url: "https://github.com/atuzlak/bass-interface/tree/main/reviews"}
+      - {label: "Design decisions (DECISIONS.md)", url: "https://github.com/atuzlak/bass-interface/blob/main/DECISIONS.md"}
+    facts:
+      - {group: "Measured on the built unit (expanded uncertainty, k = 2)", label: "Dynamic range, A-weighted", value: "98.108 ± 0.065 dB (left), 98.01 ± 0.12 dB (right)", source: "paper, README"}
+      - {group: "Measured on the built unit (expanded uncertainty, k = 2)", label: "Noise floor, 20 Hz to 20 kHz", value: "−96.494 ± 0.064 dBFS (left), −96.523 ± 0.051 dBFS (right)", source: "paper, README"}
+      - {group: "Measured on the built unit (expanded uncertainty, k = 2)", label: "Distortion and noise at −1 dBFS, 997 Hz", value: "−87.12 ± 0.32 dB (left), −86.19 ± 0.16 dB (right)", source: "paper, README"}
+      - {group: "Measured on the built unit (expanded uncertainty, k = 2)", label: "Largest deviation of the frequency response, 20 Hz to 20 kHz", value: "−0.158 ± 0.016 dB (left), −0.157 ± 0.016 dB (right)", source: "paper, README"}
+      - {group: "Measured on the built unit (expanded uncertainty, k = 2)", label: "Gain range", value: "38.830 ± 0.090 dB", source: "paper, README"}
+      - {group: "Measured on the built unit (expanded uncertainty, k = 2)", label: "Input noise, maximum gain, input shorted, 20 Hz to 20 kHz", value: "−116.68 ± 0.27 dBu", source: "paper, README"}
+      - {group: "Measured on the built unit (expanded uncertainty, k = 2)", label: "Level that gives full scale at minimum gain", value: "2.27 ± 0.06 V RMS", source: "paper, README"}
+      - {group: "Measured on the built unit (expanded uncertainty, k = 2)", label: "Line output at full playback level, both channels", value: "2.08 ± 0.06 V RMS", source: "paper, README"}
+      - {group: "Known deviations from the design", label: "Negative amplifier supply", value: "−8.08 ± 0.04 V at idle (design range −8.0 to −7.7 V)", source: "paper"}
+      - {group: "Known deviations from the design", label: "Gain range", value: "0.7 dB smaller than the design limit asked for", source: "paper"}
+      - {group: "Design", label: "Simulation", value: "14 ngspice netlists check 158 limits", source: "paper"}
+      - {group: "Design", label: "Board", value: "about 6600 track segments, 940 vias, no rule violation", source: "paper"}
+      - {group: "Design", label: "Schematic readability score (agentic-pcb, measured afterwards)", value: "43.5 of 100", source: "agentic-pcb docs/baseline_bass_interface.md"}

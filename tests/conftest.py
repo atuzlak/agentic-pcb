@@ -9,6 +9,13 @@ sys.path.insert(0, str(Path(__file__).parent))
 REPO = Path(__file__).resolve().parents[1]
 
 
+@pytest.fixture(autouse=True)
+def _no_gallery_collection(monkeypatch):
+    """Runs in tests do not write gallery entries into the user's data folder (docs/gallery.md); a test of
+    the gallery names its own folder."""
+    monkeypatch.setenv("AGENTIC_PCB_GALLERY", "off")
+
+
 @pytest.fixture
 def kicad():
     if not shutil.which("kicad-cli"):
