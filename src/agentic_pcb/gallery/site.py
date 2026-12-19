@@ -329,8 +329,9 @@ def hero(e: dict, top: float = 0) -> str:
     img = next((i for i in e.get("images") or [] if i.get("kind") == HERO_KIND), None)
     if not img:
         status = {p["name"]: p["status"] for p in e.get("phases") or []}
-        why = {"pending": "the pcb phase has not started", "active": "the pcb phase is in progress",
-               "blocked": "the pcb phase is blocked"}.get(status.get("pcb"), "no render was made")
+        layout = "routing" if "routing" in status else "pcb"          # general-fine: the board is routed in routing
+        why = {"pending": f"the {layout} phase has not started", "active": f"the {layout} phase is in progress",
+               "blocked": f"the {layout} phase is blocked"}.get(status.get(layout), "no render was made")
         return f'<section class="hero empty" aria-label="Board"><p class="ghost">No board to show yet: {esc(why)}</p></section>'
     width = max(HERO_MIN_PX, round(HERO_PX * rel_size(e, img, top)[0]))
     return (f'<section class="hero" aria-label="Board"><a href="{esc(img["file"])}" data-zoom aria-label="Enlarge the board">'
@@ -492,7 +493,7 @@ def origin_lines(e: dict, site: dict) -> list[str]:
 def detail_page(e: dict, site: dict, download: dict | None = None, top: float = 0) -> str:
     dl = lambda rows: "".join(f"<dt>{k}</dt><dd>{v}</dd>" for k, v in rows)  # noqa: E731
     board = board_rows(e)
-    board = f'<dl class="plain board">{dl(board)}</dl>\n' if board else ""
+    board = f'<dl class="plain facts">{dl(board)}</dl>\n' if board else ""
     said = ('<p class="small muted reported">Status, models, cost, time and attempts: reported by the submitter.</p>\n'
             if e.get("submission") else "")
     body = f"""{hero(e, top)}

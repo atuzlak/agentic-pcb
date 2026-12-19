@@ -8,8 +8,11 @@ what the owner entered, and amounts in different currencies are never added up o
 Status ladder, lowest to highest; the card shows the highest step reached:
 
 * **in progress**       a run exists
-* **designed**          every design phase passed its gate and review (architecture, schematic, pcb,
-                        firmware, enclosure: those the profile has; all phases if it has none of these)
+* **designed**          every design phase passed its gate and review: the phases of the run's profile up to
+                        its final review, without the release phase and docs (``general``: architecture,
+                        schematic, pcb, firmware; ``general-fine``: requirements, architecture, parts, schematic,
+                        simulation, placement, routing, firmware). Phases listed after ``final`` were added after
+                        the design (bass-interface: its round-1 phases) and do not count
 * **production-ready**  the phases ``release`` (``jlcpcb`` in runs that began before 2026-12-19) and ``final``
                         passed and the order package holds the files the house and assembly mode need (JLCPCB
                         assembly: Gerbers, BOM, CPL and stock check; ``fab.package_files``)
@@ -30,7 +33,7 @@ from pathlib import Path
 LADDER = ("in progress", "designed", "production-ready", "ordered", "built", "measured")
 SCOPE_STEP = {"schematic": "schematic done", "pcb": "layout done"}       # last step of a smaller scope
 RELEASE_PHASES = ("release", "jlcpcb")                                  # the manufacturing phase, old name second
-DESIGN_PHASES = ("architecture", "schematic", "pcb", "firmware", "enclosure")
+NOT_DESIGN = (*RELEASE_PHASES, "docs", "final")                         # the rest up to final is design
 PACKAGE = (("Gerbers", "gerbers.zip"), ("BOM", "bom.csv"), ("CPL", "cpl.csv"), ("stock check", "stock_check.csv"))
 MANUAL = ("ordered", "built", "measured")
 DATE_COLUMNS = ("checked_at", "checked", "snapshot", "snapshot_date", "date", "stock_date")
@@ -84,6 +87,13 @@ def _and(items: list[str]) -> str:
     return ", ".join(items[:-1]) + " and " + items[-1] if len(items) > 1 else "".join(items)
 
 
+def design_phases(names: list[str]) -> list[str]:
+    """The design phases of a run, from its own phase list (the profile's order): every phase before the final
+    review except the release phase and docs. Without a final review: every phase except those."""
+    upto = names[:names.index("final")] if "final" in names else names
+    return [n for n in upto if n not in NOT_DESIGN] or list(names)
+
+
 def ladder(phases: list[dict], pkg: dict | None, flags: dict, scope: dict | None = None) -> dict:
     """The status ladder of a device from its phases, its order package, the owner's flags and its scope."""
     status = {p["name"]: p["status"] for p in phases}
@@ -98,7 +108,7 @@ def ladder(phases: list[dict], pkg: dict | None, flags: dict, scope: dict | None
             f = flag(flags.get(name))
             steps.append({"name": name, "reached": f["reached"], "date": f["date"], "rule": "stated by the owner"})
         return {"step": [s["name"] for s in steps if s["reached"]][-1], "steps": steps}
-    design = [n for n in status if n in DESIGN_PHASES] or list(status)
+    design = design_phases(list(status))
     designed = bool(design) and all(status[n] == "done" for n in design)
     rel = next((n for n in RELEASE_PHASES if n in status), RELEASE_PHASES[0])
     passed = all(status.get(n) == "done" for n in (rel, "final"))

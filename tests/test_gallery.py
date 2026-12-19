@@ -174,6 +174,42 @@ def test_status_ladder_rules():
     assert [s["name"] for s in lad["steps"]] == list(costs.LADDER)
 
 
+FINE = ("requirements", "architecture", "parts", "schematic", "simulation", "placement", "routing", "firmware",
+        "release", "docs", "final")
+
+
+def test_design_phases_come_from_the_run_s_profile():
+    """The finer profile (general-fine) has more design phases: designed only when routing and the rest passed."""
+    status = dict.fromkeys(FINE, "done") | {"placement": "done", "routing": "active", "release": "pending",
+                                            "docs": "pending", "final": "pending"}
+    lad = costs.ladder(phases(**status), FULL, {})
+    assert lad["step"] == "in progress"
+    assert lad["steps"][1]["rule"] == ("every design phase passed its gate and review (requirements, architecture, "
+                                       "parts, schematic, simulation, placement, routing, firmware)")
+    for open_phase in ("requirements", "parts", "simulation", "placement"):
+        assert costs.ladder(phases(**dict.fromkeys(FINE, "done") | {open_phase: "active", "release": "pending",
+                                                                     "docs": "pending", "final": "pending"}),
+                            FULL, {})["step"] == "in progress", open_phase
+    assert costs.ladder(phases(**dict.fromkeys(FINE, "done") | {"release": "active"}), FULL, {})["step"] == "designed"
+    assert costs.ladder(phases(**dict.fromkeys(FINE, "done")), FULL, {})["step"] == "production-ready"
+    # the general profile as before; phases listed after final (bass-interface's round 1) are no design phases
+    assert costs.design_phases(["architecture", "schematic", "pcb", "firmware", "jlcpcb", "docs", "final"]) \
+        == ["architecture", "schematic", "pcb", "firmware"]
+    assert costs.design_phases(["architecture", "schematic", "pcb", "firmware", "jlcpcb", "enclosure", "docs",
+                                "final", "pcb_fix", "measurement_kit", "sim_validation"]) \
+        == ["architecture", "schematic", "pcb", "firmware", "enclosure"]
+
+
+def test_page_without_a_board_names_the_layout_phase():
+    from agentic_pcb.gallery import site
+    entry = lambda **st: {"title": "x", "images": [], "phases": phases(**st)}  # noqa: E731
+    assert "No board to show yet: the routing phase is in progress" in \
+        site.hero(entry(**dict.fromkeys(FINE[:6], "done"), routing="active", firmware="pending"))
+    assert "the routing phase has not started" in site.hero(entry(placement="active", routing="pending"))
+    assert "the pcb phase is blocked" in site.hero(entry(schematic="done", pcb="blocked"))
+    assert "no render was made" in site.hero(entry(schematic="done", pcb="done"))
+
+
 def test_order_package_and_stock_date(tmp_path):
     assert costs.package(tmp_path)["complete"] is False
     for rel, text in FILES["jlcpcb"].items():

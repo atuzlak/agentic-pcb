@@ -424,7 +424,7 @@ def test_build_from_submissions(tmp_path, monkeypatch):
     # the run figures, reported by the submitter, who is named as they named themselves
     assert "Submitted by A. Person" in t and 'href="https://example.org/~a/"' in page
     assert "Status, models, cost, time and attempts: reported by the submitter." in t
-    assert page.count("<dl") == 2 and page.index('class="plain board"') < page.index("<dt>Status</dt>")
+    assert page.count("<dl") == 2 and page.index('class="plain facts"') < page.index("<dt>Status</dt>")
     old = text_of((out / "boards/old-design/index.html").read_text())
     assert "Submitted by @someone" in old and "Workflow predecessor workflow" in old
     assert 'href="https://github.com/someone"' in (out / "boards/old-design/index.html").read_text()
