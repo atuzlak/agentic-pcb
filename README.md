@@ -23,8 +23,13 @@ DI and USB audio interface designed by AI agents, built and measured.
 ## How it works
 
 ```
+general (default), seven phases:
 SPEC.md ──> architecture ──> schematic ──> pcb ──> release ──> docs ──> final
-                                  └──> firmware     └──> enclosure ──┘
+                                  └──> firmware ─────────────────┘
+general-fine, eleven smaller phases:
+SPEC.md ──> requirements ──> architecture ──> parts ──> schematic ──> simulation ──> placement ──> routing
+                                                            └──> firmware ──┐                       │
+                                                       final <── docs <─────┴────── release <───────┘
 each phase:  agent works ─> agentic-pcb check ─> independent review (fresh session) ─> agentic-pcb done
 ```
 
