@@ -419,7 +419,7 @@ def test_shipped_variants_for_the_driver(tmp_path):
     and say what their headers say; the plan of a general-profile project shows the step."""
     from agentic_pcb.config import Variant
     pilot = Variant.load("pilot")
-    assert (pilot.budget_usd_per_run, pilot.max_attempts) == (25, 3)
+    assert (pilot.budget_usd_per_run, pilot.max_attempts) == (35, 3)       # raised by the user on 2026-12-19
     assert pilot.role("schematic")["agent"] == "claude-sdk" and pilot.role("reviewer")["model"] == "opus"
     assert pilot.raw["check_options"]["schematic_readability"]["min_score"] == 0
     assert pilot.raw["driver"]["max_parallel"] == 1

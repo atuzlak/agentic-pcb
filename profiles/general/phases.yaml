@@ -29,6 +29,7 @@ phases:
     checks:
       - {check: nonempty, paths: [docs/05_layout_notes.md]}
       - {check: drc}
+      - {check: schematic_parity}
       - {check: footprint_overlap}
       - {check: silkscreen_refs}
       - {check: silkscreen_legible}

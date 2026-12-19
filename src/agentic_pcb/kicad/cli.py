@@ -40,9 +40,10 @@ def erc(sch: Path, out_json: Path) -> tuple[int, str]:
                 "--exit-code-violations", "-o", str(out_json), str(sch)])
 
 
-def drc(pcb: Path, out_json: Path, parity: bool = True, refill: bool = True) -> tuple[int, str]:
+def drc(pcb: Path, out_json: Path, parity: bool = True, refill: bool = True,
+        severity: str = "error") -> tuple[int, str]:
     out_json.parent.mkdir(parents=True, exist_ok=True)
-    cmd = [kicad_cli(), "pcb", "drc", "--format", "json", "--severity-error", "--exit-code-violations"]
+    cmd = [kicad_cli(), "pcb", "drc", "--format", "json", f"--severity-{severity}", "--exit-code-violations"]
     if parity:
         cmd.append("--schematic-parity")
     if refill:

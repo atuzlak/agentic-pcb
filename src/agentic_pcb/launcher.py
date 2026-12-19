@@ -89,13 +89,13 @@ def role_text(role: str) -> str:
 
 
 def work_prompt(project: Project, phase: str, role: str, attempt: int = 1, findings: str = "",
-                fix_only: bool = False) -> str:
+                fix_only: bool = False, limit: int | None = None) -> str:
     """Prompt of a work session started by the run driver: role, phase, gates, earlier findings."""
     spec = project.phases[phase]
     checks = list(dict.fromkeys(c.get("check") for c in project.gate_checks(phase)))
     deps = spec.get("deps", [])
     lines = [role_text(role), "", "## This session", "",
-             f"- Phase: **{phase}** (attempt {attempt} of at most {project.max_attempts(phase)}). "
+             f"- Phase: **{phase}** (attempt {attempt} of at most {limit or project.max_attempts(phase)}). "
              f"Project root: `{project.root}`. Work only on this phase.",
              f"- Phases already done that this one builds on: {', '.join(deps) or 'none'}."]
     if spec.get("requirements"):

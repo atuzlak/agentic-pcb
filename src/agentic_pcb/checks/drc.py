@@ -18,6 +18,33 @@ def drc(ctx, pcb: str = "{pcb}", name: str = "DRC: no errors (incl. schematic pa
     ctx.check(code == 0, name, text.strip()[-1500:] + (f"\n      by type: {summarise(out)}" if code else ""))
 
 
+@register("schematic_parity")
+def schematic_parity(ctx, pcb: str = "{pcb}", name: str = "Board and schematic agree (parity at every severity)"):
+    """KiCad reports some parity differences only as warnings (e.g. "exclude from BOM" set on a footprint but
+    not on its symbol). The next "Update PCB from Schematic" would undo them silently, and a BOM taken from
+    the schematic would differ from the board, so any parity entry fails this gate."""
+    import json
+
+    board = ctx.path(pcb)
+    if not board.is_file():
+        ctx.fail(name, f"board not found: {ctx.fmt(pcb)}")
+        return
+    out = ctx.out("schematic_parity.json")
+    kcli.drc(board, out, parity=True, refill=False, severity="all")
+    try:
+        items = json.loads(out.read_text()).get("schematic_parity", [])
+    except (OSError, ValueError):
+        ctx.fail(name, "DRC did not write a report")
+        return
+    lines = []
+    for v in items[:15]:
+        refs = "; ".join(i.get("description", "") for i in v.get("items", []))[:160]
+        lines.append(f"{v.get('severity')} {v.get('type')}: {v.get('description', '')}  [{refs}]")
+    if len(items) > 15:
+        lines.append(f"... and {len(items) - 15} more")
+    ctx.check(not items, name, "\n".join(lines))
+
+
 # DRC rules that keep footprints from overlapping. KiCad checks them itself; this gate runs them on a copy of
 # the project with their severity forced to "error", so a project that lowers or ignores them (or footprints
 # without a courtyard) cannot pass by configuration.

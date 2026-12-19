@@ -33,6 +33,7 @@ phases:
       - {check: nonempty, paths: [docs/05_layout_notes.md]}
       - {check: nonempty, paths: [hardware/panel_positions.json], min_bytes: 50}
       - {check: drc}
+      - {check: schematic_parity}
       - {check: footprint_overlap}
       - {check: silkscreen_refs}
       - {check: silkscreen_legible}

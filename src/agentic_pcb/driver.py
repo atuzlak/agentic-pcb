@@ -98,7 +98,7 @@ class Driver:
         for ph in self.targets():
             st = e.state.data["phases"][ph]
             deps = ", ".join(e.p.phases[ph].get("deps", [])) or "-"
-            L.append(f"\n{ph}  [{st['status']}, attempts {st.get('attempts', 0)}/{e.p.max_attempts(ph)}, deps: {deps}]")
+            L.append(f"\n{ph}  [{st['status']}, attempts {st.get('attempts', 0)}/{e.attempt_limit(ph)}, deps: {deps}]")
             if st["status"] in ("done", "blocked"):
                 continue
             checks = list(dict.fromkeys(c.get("check") for c in e.p.gate_checks(ph)))
@@ -171,7 +171,8 @@ class Driver:
                 self.stop = self.stop or (status, why)
                 return status, why
             prompt = (launcher.review_prompt(e.p, phase) if kind == "review"
-                      else launcher.work_prompt(e.p, phase, role, attempt, findings, fix_only=fix_only))
+                      else launcher.work_prompt(e.p, phase, role, attempt, findings, fix_only=fix_only,
+                                           limit=e.attempt_limit(phase)))
             cfg = e.p.variant.role(role)
             req = adapters.Request(kind, phase, role, attempt, prompt, findings, checks_ok, checks_text,
                                    budget_usd=self.remaining(agent.provider),
@@ -445,7 +446,7 @@ class Driver:
         self.out(f"\nrun {e.rec.run_id}: {status.upper()} ({reason})")
         for p in targets:
             a = e.state.data["phases"][p].get("attempts", 0)
-            self.out(f"  {st[p]:8} {p:16} attempts {a}/{e.p.max_attempts(p)}")
+            self.out(f"  {st[p]:8} {p:16} attempts {a}/{e.attempt_limit(p)}")
         self.out(f"  sessions in this invocation: {self.sessions}, cost of the run: USD {summary['cost_usd']:.2f}, "
                  f"summary: {e.p.build / 'runs' / str(e.rec.run_id) / 'summary.json'}")
         if status == "paused":

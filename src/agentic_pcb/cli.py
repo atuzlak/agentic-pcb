@@ -30,7 +30,7 @@ def cmd_status(a):
     for n in e.p.phases:
         p = e.state.data["phases"][n]
         deps = ", ".join(e.p.phases[n].get("deps", [])) or "-"
-        print(f"{p['status']:8} {n:16} attempts {p.get('attempts', 0)}/{e.p.max_attempts(n)}  deps: {deps}"
+        print(f"{p['status']:8} {n:16} attempts {p.get('attempts', 0)}/{e.attempt_limit(n)}  deps: {deps}"
               + (f"  ({p['done_at']})" if p.get("done_at") else ""))
     sp = e.spend_status()
     print(f"cost: run USD {sp['run_usd']:.2f} / {sp['budget_usd_per_run']}, month USD {sp['month_usd']:.2f} / "
