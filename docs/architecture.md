@@ -13,7 +13,7 @@ independent review per phase, and a "done" step that only passes when both pass.
    workflow variants) with cost per completed board as a headline metric.
 
 Status: pre-alpha. The engine, checks, guards, budget, recorder and integrations exist and are tested,
-and the extracted checks reproduce the reference results. No agent run has gone end to end yet.
+and the extracted checks reproduce the reference results. The first run with models, pilot-01, went end to end on 2026-12-19 (see the README).
 
 ## Repository layout
 
