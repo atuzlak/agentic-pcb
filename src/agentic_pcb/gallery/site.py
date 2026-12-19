@@ -26,7 +26,7 @@ from .entry import NOT_RECORDED, now
 ASSETS = Path(__file__).resolve().parent / "assets"
 MARKER = ".agentic-pcb-gallery"
 DEFAULT_SITE = {
-    "title": "agentic-pcb boards",          # the wordmark at the top of every page
+    "title": "agentic-pcb",                 # the wordmark at the top of every page
     "lead": "Boards designed by AI agents with agentic-pcb, a gated and recorded workflow.",
     "intro": "", "author": "", "home": "", "repository": "",
 }

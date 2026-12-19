@@ -6,7 +6,7 @@
 # Projects that are not on this machine are taken from the collection folder, or skipped with --skip-missing.
 
 site:
-  title: "agentic-pcb boards"          # the wordmark; the index shows the boards and nothing else
+  title: "agentic-pcb"                 # the wordmark; the index shows the boards and nothing else
   lead: "Electronic boards designed by AI agents from a written specification, with the method, the cost and the outcome of every design."
   intro: |
     **agentic-pcb** is a workflow in which AI agents design a small electronic device from a written
@@ -27,6 +27,7 @@ entries:
   - slug: pilot-01
     project: ~/agentic-runs/pilot-01
     category: Power
+    license: "CERN-OHL-S-2.0 (hardware), MIT (firmware and scripts), CC BY 4.0 (texts, pictures and data); see LICENSE.md"
     description: "A small board that turns the 5 V of a USB-C port into a protected 3.3 V supply for breadboard and bench circuits."
 
   # Not an agentic-pcb run: the design that came before it. Phases, review results, the order package and the

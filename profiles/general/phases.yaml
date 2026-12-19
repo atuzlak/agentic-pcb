@@ -22,6 +22,7 @@ phases:
       - {check: exists, id: project_file, paths: ["{kicad_project}"], name: "KiCad project file exists"}
       - {check: nonempty, paths: [docs/04_schematic_notes.md]}
       - {check: erc}
+      - {check: wire_width}
 
   pcb:
     agent: layout

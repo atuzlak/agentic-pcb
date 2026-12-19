@@ -24,6 +24,7 @@ phases:
       - {check: exists, id: project_file, paths: ["{kicad_project}"], name: "KiCad project file exists"}
       - {check: nonempty, paths: [docs/04_schematic_notes.md]}
       - {check: erc}
+      - {check: wire_width}
       - {check: ngspice_meas, sim_dir: "{sim}", limits: "{sim}/limits.json", min_decks: 4}
 
   pcb:

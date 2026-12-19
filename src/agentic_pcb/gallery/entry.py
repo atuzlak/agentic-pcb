@@ -638,7 +638,8 @@ def _pictures(entry: dict, dest: Path, root: Path, meta: dict, render: bool, pcb
 
     do_render = render and meta.get("render", True)
     for what, src, files in (("pcb", pcb, [pcb] if pcb else []),
-                             ("sch", sch, sorted(sch.parent.glob("*.kicad_sch")) if sch and sch.is_file() else [])):
+                             ("sch", sch, (sorted(sch.parent.glob("*.kicad_sch")) + sorted(sch.parent.glob("*.kicad_pro")))
+                              if sch and sch.is_file() else [])):
         if not src or not src.is_file():
             continue
         try:
