@@ -157,10 +157,10 @@ class Engine:
         v = self.verdict(phase)
         attempts = st.data["phases"][phase].get("attempts", 0)
         if v != "VERDICT: PASS":
-            if v == "VERDICT: FAIL" and attempts >= self.p.max_attempts(phase):
+            if v == "VERDICT: FAIL" and attempts >= self.attempt_limit(phase):
                 st.set(phase, status="blocked")
                 self.rec.log("phase_blocked", phase=phase, attempts=attempts)
-                return False, (f"'{phase}' failed review {attempts} times (limit {self.p.max_attempts(phase)}): "
+                return False, (f"'{phase}' failed review {attempts} times (limit {self.attempt_limit(phase)}): "
                                "blocked. Record it as OPEN in the risks file and finish independent phases.")
             return False, f"{self.review_path(phase).name} must end with 'VERDICT: PASS' (found: {v})"
         for rel in self.p.phases[phase].get("freeze", []):
@@ -302,6 +302,50 @@ class Engine:
         self.state.save()
         self.rec.log("resume", **{k: st[k] for k in ("run_usd", "month_usd")})
         return True, f"run {run['id']} resumed (run USD {st['run_usd']:.2f}, month USD {st['month_usd']:.2f})"
+
+    def attempt_limit(self, phase: str) -> int:
+        """The variant's attempt limit plus one attempt per reopening of the phase by a person."""
+        return self.p.max_attempts(phase) + int(self.state.data["phases"][phase].get("extra_attempts", 0))
+
+    def reopen(self, phase: str, reason: str) -> tuple[bool, str]:
+        """A person asks for a change after a phase was done: the phase becomes active again, every phase that
+        depends on it (directly or not) goes back to pending, and the request becomes the findings of the
+        phase's next attempt. Recorded as a human input, so a benchmark counts it."""
+        phases = self.state.data["phases"]
+        if phase not in phases:
+            return False, f"unknown phase '{phase}' (known: {', '.join(phases)})"
+        if not reason.strip():
+            return False, "give the reason (the change the person asks for)"
+        deps = {p: list((self.p.phases.get(p) or {}).get("deps") or []) for p in phases}
+        down, todo = set(), [phase]
+        while todo:
+            cur = todo.pop()
+            for p, d in deps.items():
+                if cur in d and p not in down:
+                    down.add(p)
+                    todo.append(p)
+        st = phases[phase]
+        st["status"] = "active"
+        st["extra_attempts"] = int(st.get("extra_attempts", 0)) + 1    # the change gets its own attempt
+        for k in ("done_at", "last_verdict", "driver"):
+            st.pop(k, None)
+        reset = []
+        for p in sorted(down):
+            if phases[p].get("status") in ("done", "active", "blocked"):
+                reset.append(p)
+            phases[p]["status"] = "pending"
+            for k in ("done_at", "last_verdict", "driver", "started"):
+                phases[p].pop(k, None)
+        f = self.p.build / "driver" / f"{phase}.findings.md"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(f"A person reopened phase '{phase}' after it was done and asks for this change:\n\n"
+                     f"{reason.strip()}\n\nKeep everything else that passed; the gate checks and an independent "
+                     "review run again.\n")
+        self.state.save()
+        self.rec.log("human_input", kind="change request", text=reason.strip(), phase=phase)
+        self.rec.log("phase_reopened", phase=phase, reason=reason.strip(), reset=reset)
+        return True, (f"phase '{phase}' reopened (attempts so far: {st.get('attempts', 0)})"
+                      + (f"; back to pending: {', '.join(reset)}" if reset else ""))
 
     def can_start_session(self) -> tuple[bool, str]:
         run = self.state.data.get("run") or {}

@@ -219,9 +219,9 @@ class Driver:
                 ph = e.state.data["phases"][phase]
                 if ph["status"] in ("done", "blocked"):
                     return ph["status"], ""
-                if ph.get("attempts", 0) >= e.p.max_attempts(phase):
+                if ph.get("attempts", 0) >= e.attempt_limit(phase):
                     why = (f"{ph.get('attempts')} attempts without a passing gate and review "
-                           f"(limit {e.p.max_attempts(phase)}); last result: {ph.get('last_verdict')}")
+                           f"(limit {e.attempt_limit(phase)}); last result: {ph.get('last_verdict')}")
                     e.block(phase, why)
                     self.out(f"[{phase}] BLOCKED: {why}")
                     return "blocked", why

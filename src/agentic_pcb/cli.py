@@ -141,6 +141,12 @@ def cmd_resume(a):
     return 0 if ok else 1
 
 
+def cmd_reopen(a):
+    ok, msg = _engine(a).reopen(a.phase, a.reason)
+    print(msg)
+    return 0 if ok else 1
+
+
 def cmd_budget(a):
     print(json.dumps(_engine(a).spend_status(), indent=1))
     return 0
@@ -438,6 +444,9 @@ def main(argv=None):
     p = add("refreeze", cmd_refreeze, "accept a change to a frozen file (tightening only, or a person confirms)")
     p.add_argument("file")
     add("resume", cmd_resume, "resume a run that was paused by its budget")
+    p = add("reopen", cmd_reopen, "reopen a done phase for a change a person asks for; later phases go back to pending")
+    p.add_argument("phase")
+    p.add_argument("--reason", required=True, help="the change, written as findings for the next attempt")
     add("budget", cmd_budget, "cost of this run and this month against the caps")
     add("parts", None, "read-only look-ups in a local JLCPCB parts catalogue: "
                        "`agentic-pcb parts search|show|info --help`")

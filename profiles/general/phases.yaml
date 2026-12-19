@@ -30,6 +30,9 @@ phases:
       - {check: nonempty, paths: [docs/05_layout_notes.md]}
       - {check: drc}
       - {check: footprint_overlap}
+      - {check: silkscreen_refs}
+      - {check: silkscreen_legible}
+      - {check: board_marking, text: [agentic-pcb]}
       - check: board_stackup            # outline, layer count, GND plane on 4-layer boards, one-sided assembly
         from: design.board
         require: [copper_layers, max_outline_mm]

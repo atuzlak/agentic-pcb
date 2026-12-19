@@ -24,29 +24,22 @@ def drc(ctx, pcb: str = "{pcb}", name: str = "DRC: no errors (incl. schematic pa
 FOOTPRINT_RULES = ("courtyards_overlap", "missing_courtyard", "malformed_courtyard")
 
 
-@register("footprint_overlap")
-def footprint_overlap(ctx, pcb: str = "{pcb}", rules: list | None = None,
-                      name: str = "Footprints: every part has a courtyard and no courtyards overlap"):
+def forced_drc(ctx, board, rules, outname):
+    """Run KiCad's DRC on a copy of the board with `rules` forced to error -> (violations of those rules, notes),
+    or None if DRC wrote no report. The project itself is never changed."""
     import json
-    import re
     import shutil
     import tempfile
     from pathlib import Path
 
-    board = ctx.path(pcb)
-    if not board.is_file():
-        ctx.fail(name, f"board not found: {ctx.fmt(pcb)}")
-        return
-    rules = list(rules or FOOTPRINT_RULES)
     notes = []
-    with tempfile.TemporaryDirectory(prefix="agentic-pcb-fp-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="agentic-pcb-drc-") as tmp:
         tmpd = Path(tmp)
         copy = tmpd / board.name
         shutil.copy2(board, copy)
-        for ext in (".kicad_dru",):
-            side = board.with_suffix(ext)
-            if side.is_file():
-                shutil.copy2(side, tmpd / side.name)
+        side = board.with_suffix(".kicad_dru")
+        if side.is_file():
+            shutil.copy2(side, tmpd / side.name)
         pro_src, pro = board.with_suffix(".kicad_pro"), copy.with_suffix(".kicad_pro")
         try:
             data = json.loads(pro_src.read_text()) if pro_src.is_file() else {}
@@ -59,21 +52,39 @@ def footprint_overlap(ctx, pcb: str = "{pcb}", rules: list | None = None,
         for r in rules:
             sev[r] = "error"
         pro.write_text(json.dumps(data, indent=2))
-        out = ctx.out("footprint_overlap.json")
+        out = ctx.out(outname)
         kcli.drc(copy, out, parity=False, refill=False)
     try:
         report = json.loads(out.read_text())
     except (OSError, ValueError):
+        return None
+    return [v for v in report.get("violations", []) if v.get("type") in rules], notes
+
+
+def describe(hits, limit=15):
+    lines = []
+    for v in hits[:limit]:
+        refs = "; ".join(i.get("description", "") for i in v.get("items", []))[:200]
+        lines.append(f"{v.get('type')}: {v.get('description', '')}  [{refs}]")
+    return lines + ([f"... and {len(hits) - limit} more"] if len(hits) > limit else [])
+
+
+@register("footprint_overlap")
+def footprint_overlap(ctx, pcb: str = "{pcb}", rules: list | None = None,
+                      name: str = "Footprints: every part has a courtyard and no courtyards overlap"):
+    import re
+
+    board = ctx.path(pcb)
+    if not board.is_file():
+        ctx.fail(name, f"board not found: {ctx.fmt(pcb)}")
+        return
+    res = forced_drc(ctx, board, list(rules or FOOTPRINT_RULES), "footprint_overlap.json")
+    if res is None:
         ctx.fail(name, "DRC did not write a report")
         return
-    hits = [v for v in report.get("violations", []) if v.get("type") in rules]
+    hits, notes = res
     exempt = re.findall(r'\(property "Reference" "([^"]+)"[^\n]*\n(?:(?!\(footprint ).)*?allow_missing_courtyard',
                         board.read_text(errors="replace"), flags=re.S)
     if exempt:
         notes.append(f"{len(exempt)} footprint(s) exempt from the courtyard rule: {', '.join(sorted(set(exempt))[:12])}")
-    lines = []
-    for v in hits[:15]:
-        refs = "; ".join(i.get("description", "") for i in v.get("items", []))[:200]
-        lines.append(f"{v.get('type')}: {v.get('description', '')}  [{refs}]")
-    detail = "\n".join(lines + ([f"... and {len(hits) - 15} more"] if len(hits) > 15 else []) + notes)
-    ctx.check(not hits, name, detail)
+    ctx.check(not hits, name, "\n".join(describe(hits) + notes))

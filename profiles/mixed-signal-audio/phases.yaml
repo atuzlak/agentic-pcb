@@ -34,6 +34,9 @@ phases:
       - {check: nonempty, paths: [hardware/panel_positions.json], min_bytes: 50}
       - {check: drc}
       - {check: footprint_overlap}
+      - {check: silkscreen_refs}
+      - {check: silkscreen_legible}
+      - {check: board_marking, text: [agentic-pcb]}
       - check: board_stackup
         max_outline_mm: [100, 100]
         copper_layers: 4
