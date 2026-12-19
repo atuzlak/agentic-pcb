@@ -32,7 +32,10 @@ def build_options(a, sdk):
     kw = {"cwd": a.cwd, "permission_mode": a.permission_mode,
           "allowed_tools": [t.strip() for t in a.allowed_tools.split(",") if t.strip()],
           "setting_sources": [s.strip() for s in a.setting_sources.split(",") if s.strip()],
-          "env": {"AGENTIC_PCB_DRIVER": "1"}}
+          "env": {"AGENTIC_PCB_DRIVER": "1"},
+          # The SDK's default limit for one stream-json message is 1 MB; a tool result with a rendered schematic
+          # page (base64 PNG) exceeds it and kills the session (pilot-01, schematic review, 2026-12-19).
+          "max_buffer_size": 64 * 1024 * 1024}
     if a.model:
         kw["model"] = a.model
     if a.effort:
