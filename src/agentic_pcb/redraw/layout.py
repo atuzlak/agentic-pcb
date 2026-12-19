@@ -1455,13 +1455,17 @@ class SheetLayout:
             if net is None:
                 continue
             self.flags_done.add(name)
-            g = Group()
-            n = self.flag_gap(net)
-            g.wire(0, 0, n, 0, net)
-            self.power(g, 0, 0, net, flag=True)
-            if net.rail is not None:
-                self.rail(g, n, 0, U if net.rail.up else D, net)
-            else:
-                self.pend(g, n, 0, R, net, ("flag", name))
-            out.append(g)
+            out.append(self.flag_row(net))
         return out
+
+    def flag_row(self, net: Net) -> Group:
+        """A power flag on its own: beside the supply symbol of its net, or joined to the net by name."""
+        g = Group()
+        n = self.flag_gap(net)
+        g.wire(0, 0, n, 0, net)
+        self.power(g, 0, 0, net, flag=True)
+        if net.rail is not None:
+            self.rail(g, n, 0, U if net.rail.up else D, net)
+        else:
+            self.pend(g, n, 0, R, net, ("flag", net.name))
+        return g

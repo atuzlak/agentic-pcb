@@ -295,6 +295,9 @@ LONG_DEMOS = [
     ("openair-max/One-Air-Max.kicad_sch", "a name on a single pin; the open end of a wire that was taken out"),
     ("tiny_tapeout/tinytapeout-demo.kicad_sch", "net classes by wildcards that the new names no longer match"),
     ("video/video.kicad_sch", "more than a hundred nets in one channel of the top sheet"),
+    ("jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_sch",
+     "a name left on a wire that was taken out; marks on stacked pins; a power flag on such a wire (about 6 minutes)"),
+    ("vme-wren/vme-wren.kicad_sch", "no-connect marks on pins that are on a net; 71 sheet instances (about 9 minutes)"),
 ]
 
 
@@ -307,7 +310,7 @@ def test_kicad_demo_is_redrawn_identically(libs_installed, tmp_path, demo, what)
     if not src.is_file():
         pytest.skip("KiCad demo projects not installed")
     if (demo, what) in LONG_DEMOS and not os.environ.get("AGENTIC_PCB_LONG_DEMOS"):
-        pytest.skip("about a minute each; set AGENTIC_PCB_LONG_DEMOS=1 to run")
+        pytest.skip("one to nine minutes each; set AGENTIC_PCB_LONG_DEMOS=1 to run")
     from agentic_pcb.redraw import engine, proof
     res = engine.redraw(src, tmp_path / "o")
     assert res.equivalent, res.comparison.summary()

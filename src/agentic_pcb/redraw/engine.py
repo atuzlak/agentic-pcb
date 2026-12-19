@@ -20,7 +20,7 @@ from pathlib import Path
 from .. import netlist_equivalence as neq
 from ..kicad import netlist as knl
 from . import circuit, library, pack as pk, source, sx, top, write
-from .draw import Frame, Group, Label, Note, Pend, label_rect
+from .draw import Frame, Group, Label, NoConn, Note, Pend, label_rect
 from .layout import SheetLayout
 from .model import CHAR, G, L, R, Design, Net, SheetModel
 from .pack import MARGIN, PAPERS
@@ -192,6 +192,13 @@ class Engine:
         out = []
         for i, block in enumerate(sheet.blocks):
             trees = lay.layout_block(block)
+            # a power flag must not go with a wire that the last check takes out: it gets a row of its own
+            trial = pack(trees, 10 ** 6)
+            had = {p.net for p in trial.pwrs if p.flag}
+            if had:
+                sanitize(trial, [], "")
+                lost = had - {p.net for p in trial.pwrs if p.flag}
+                trees += [lay.flag_row(net) for net in sorted(lost, key=lambda n: n.name)]
             if i == len(sheet.blocks) - 1:
                 trees += lay.flag_rows()
             d = Draft(block, trees, block.title, [self.note(n) for n in block.notes],
@@ -263,6 +270,7 @@ class Engine:
         stats = finish_nets(g, terms, lambda net: len(net.sheets()) > 1,
                             lambda net: "hier" if len(net.sheets()) > 1 else "local", warn,
                             keep_names=lambda net: True)
+        keep_marks(g)
         names = self.label_texts(g, sheet)
         self.ports[sheet] = sorted({l.net for l in g.labels if l.kind == "hier"}, key=lambda n: n.name)
         self.texts[sheet] = names
@@ -331,12 +339,25 @@ class Engine:
         warn: list = []
         stats = finish_nets(g, terms, lambda net: False, lambda net: "local", warn,
                             keep_names=lambda net: net.sheets() == {root})     # not the wires between sheets
+        keep_marks(g)
         self.label_texts(g, root)
         shorts = Conn(g, terms).shorts()
         tree, st = write.sheet_tree(design, root, g, terms, design.all_libs, paper, boxes=boxes,
                                     shape_of=self.shape_of, sheet_no=0)
         st.update(stats, paper=paper, shorts=shorts, warnings=warn)
         return tree, st
+
+
+def keep_marks(g: Group) -> None:
+    """A no-connect mark on a pin that is on a net all the same stays on the pin: pins stacked on
+    one point, a supply symbol on a pin that is left open, two pins tied together and left open.
+    KiCad reads the mark as "this net needs no driver"."""
+    have = {(c.x, c.y) for c in g.ncs}
+    for s in g.syms:
+        for p in s.part.pins:
+            if p.nc and p.net is not None and s.pin_at(p) not in have:
+                have.add(s.pin_at(p))
+                g.ncs.append(NoConn(*s.pin_at(p)))
 
 
 def redraw(src_root: Path, out_dir: Path, opts: dict | None = None, verify: bool = True) -> Result:
@@ -448,6 +469,7 @@ def from_circuit(path: Path, sch_root: Path | None, out_dir: Path, opts: dict):
     if sch_root is not None:
         o["name"] = sch_root.stem
         o["rail_libs"], flagged = source.power_hints(sch_root, c.reference)
+        o["marked_pins"] = source.marked_pins(sch_root)
         o["power_flags"] = flagged + [n for n in opts.get("power_flags") or [] if n not in flagged]
     design = circuit.to_design(c, libs, o)
     ref = out_dir / ".redraw" / "source" / (design.name + ".netlist.xml")

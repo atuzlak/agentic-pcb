@@ -175,8 +175,10 @@ def load(root_sch: Path, work: Path, netlist: knl.Netlist | None = None) -> Desi
                 x, y = sym.to_sheet(lp.x, lp.y)
                 pin.nc = (round(x * 100), round(y * 100)) in ncs or (sym.ref, lp.number) in open_pins
                 nname = pin_net.get((sym.ref, lp.number))
-                # a net of one pin exists only if the pin carries a name (a label on a lone pin)
-                if nname is not None and (len(nl.nets[nname]) > 1 or (not pin.nc and not nname.startswith("unconnected-"))):
+                # a lone pin that is left open has no net; one that carries a name (a label, a supply symbol) has
+                nodes = nl.nets.get(nname, [])
+                lone_open = len(nodes) == 1 and (nname.startswith("unconnected-") or nodes[0][2].endswith("+no_connect"))
+                if nname is not None and not lone_open:
                     pin.net = net_of(nname)
                     pin.net.pins.append(pin)
                 part.pins.append(pin)
@@ -270,6 +272,36 @@ def _flag_net(sn: SheetNet, sym, pin_net: dict, nl: knl.Netlist, path: str) -> s
             if any(sn.uf.find(t) == root for t in touching):
                 return s.value
     return None
+
+
+def marked_pins(root_sch: Path) -> set:
+    """Pins (reference, number) that carry a no-connect mark in a drawing. Works for any hierarchy."""
+    sch = ksch.load(Path(root_sch))
+    trees: dict = {}
+    out = set()
+    for s in sch.sheets:
+        if not s.no_connects:
+            continue
+        ncs = {(round(x * 100), round(y * 100)) for x, y in s.no_connects}
+        if s.path not in trees:
+            trees[s.path] = sx.parse_file(s.path)
+        tree = trees[s.path]
+        ls = sx.first(tree, "lib_symbols")
+        libs = {str(n[1]): n for n in sx.children(ls, "symbol")} if ls else {}
+        raws = sx.children(tree, "symbol")
+        if len(raws) != len(s.symbols):
+            continue
+        for sym, raw in zip(s.symbols, raws):
+            node = libs.get(str(sx.value(raw, "lib_name") or sym.lib_id))
+            if sym.is_power or node is None:
+                continue
+            style = sx.value(raw, "body_style") or sx.value(raw, "convert") or "1"
+            for lp in library.geometry(node, int(style) if str(style).isdigit() else 1).pins:
+                if lp.unit in (0, sym.unit) and not lp.hidden:
+                    x, y = sym.to_sheet(lp.x, lp.y)
+                    if (round(x * 100), round(y * 100)) in ncs:
+                        out.add((sym.ref, lp.number))
+    return out
 
 
 def power_hints(root_sch: Path, nl: knl.Netlist) -> tuple[dict, list]:

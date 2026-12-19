@@ -51,9 +51,12 @@ class Conn:
                 self.union(a, c)
 
     def shorts(self) -> list[str]:
+        """Pieces that hold pins of more than one net, or the name of another net (a name joins too)."""
         nets = defaultdict(set)
         for x, y, net in self.terminals:
             nets[self.find((x, y))].add(net.name)
+        for l in self.g.labels:
+            nets[self.find((l.x, l.y))].add(l.net.name)
         return [f"wires join {sorted(v)}" for v in nets.values() if len(v) > 1]
 
     def comp_nets(self) -> dict:
@@ -126,6 +129,7 @@ def sanitize(g: Group, warnings: list, where: str = "", extra: list | None = Non
             there = [d[c] for d in (h, v) if c in d]
             return bool(there) and all(n is p.net for n in there)
         g.pends = [p for p in g.pends if own(p)]
+        g.labels = [l for l in g.labels if own(l)]      # a name on a wire that is gone would name what lies there now
     # a supply pin that lost its wire gets its symbol directly at the pin
     conn = Conn(g, [(x, y, ps[0].net) for (x, y), ps in pins.items() if ps[0].net is not None])
     fed = {(p.net, conn.find((p.x, p.y))) for p in g.pwrs}

@@ -80,6 +80,35 @@ def test_open_end_of_a_wire_that_was_taken_out_is_not_wired_from():
     assert [p.net for p in g.pends] == [a]
 
 
+def test_name_on_a_wire_that_was_taken_out_goes_with_it():
+    """The wire of B lay on the wire of A and is removed; its name left behind would name A as B."""
+    from agentic_pcb.redraw.draw import Label
+    a, b = Net("A"), Net("B")
+    g = Group()
+    g.wire(0, 0, 20, 0, a)
+    g.wire(4, 0, 12, 0, b)            # on the same line: taken out
+    g.labels.append(Label(b, 6, 0, R, "local", tag=True))
+    g.labels.append(Label(a, 15, 0, R, "local", tag=True))
+    terms = [(0, 0, a), (20, 0, a)]
+    assert Conn(g, terms).shorts() == ["wires join ['A', 'B']"]          # a name joins like a wire does
+    assert sanitize(g, [], "test") == 1
+    assert [l.net for l in g.labels] == [a] and not Conn(g, terms).shorts()
+
+
+def test_mark_stays_on_a_pin_that_is_on_a_net():
+    """Stacked pins or two tied pins that are left open: the pin has a net and keeps its no-connect mark."""
+    from types import SimpleNamespace as NS
+
+    from agentic_pcb.redraw.engine import keep_marks
+    net = Net("X")
+    pins = [NS(nc=True, net=net, at=(3, 4)), NS(nc=True, net=None, at=(3, 6)), NS(nc=False, net=net, at=(3, 8))]
+    g = Group()
+    g.syms.append(NS(part=NS(pins=pins), pin_at=lambda p: p.at))
+    keep_marks(g)
+    keep_marks(g)                     # once only; the open pin without a net gets its mark from the layout
+    assert [(c.x, c.y) for c in g.ncs] == [(3, 4)]
+
+
 def test_a_net_that_is_all_wire_keeps_its_name():
     """Without a label KiCad would name a wired net after one of its pins; the given name is written on a wire."""
     sig, auto = Net("/amp/SIG"), Net("Net-(R1-Pad1)")

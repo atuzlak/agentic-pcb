@@ -243,6 +243,7 @@ DONORS = {"gnd": ["power:GND"], "up": ["power:+5V", "power:VCC"], "down": ["powe
 def to_design(c: Circuit, libs: library.SymbolLibs, opts: dict | None = None) -> Design:
     opts = opts or {}
     name = _safe(str(opts.get("name") or c.name))
+    marked = set(opts.get("marked_pins") or ())     # no-connect marks of the drawing the netlist came from
     design = Design(name=name, root_file=f"{name}.kicad_sch", root_uuid=library.new_uuid(name, "root"))
     design.from_netlist = True
     root = SheetModel(name="", file=design.root_file, path="/", uuid=design.root_uuid, page="1", paper="A4",
@@ -300,7 +301,7 @@ def to_design(c: Circuit, libs: library.SymbolLibs, opts: dict | None = None) ->
                     continue
                 pin = Pin(part=part, number=lp.number, name=lp.name, lx=lp.x, ly=lp.y, angle=int(lp.angle),
                           etype=lp.etype)
-                pin.nc = (cp.ref, lp.number) in c.no_connect
+                pin.nc = (cp.ref, lp.number) in c.no_connect or (cp.ref, lp.number) in marked
                 part.pins.append(pin)
                 pin_of.setdefault((cp.ref, lp.number), []).append(pin)
             units.setdefault(cp.ref, []).append(part)
