@@ -28,11 +28,11 @@ claude:        # Claude Code CLI in print mode. Billing differs from the Agent S
                # the SDK, not in --help); --max-budget-usd is listed in --help.
   provider: anthropic
   command: [claude, -p, "{prompt}", [--model, "{model}"], [--effort, "{effort}"], --output-format, json,
-            --permission-mode, dontAsk, --allowedTools, "Read", "Grep", "Glob", "Bash(agentic-pcb check *)",
+            --permission-mode, dontAsk, --allowedTools, "Read", "Grep", "Glob", "Bash(agentic-pcb check *)", "Bash(agentic-pcb parts *)", "WebSearch", "WebFetch",
             [--max-turns, "{max_turns}"], [--max-budget-usd, "{budget_usd}"], --no-session-persistence]
   work: [claude, -p, "{prompt}", [--model, "{model}"], [--effort, "{effort}"], --output-format, json,
          --permission-mode, acceptEdits,
-         --allowedTools, "Read", "Grep", "Glob", "Edit", "Write", "Bash", "mcp__agentic-pcb",
+         --allowedTools, "Read", "Grep", "Glob", "Edit", "Write", "Bash", "mcp__agentic-pcb", "WebSearch", "WebFetch",
          [--max-turns, "{max_turns}"], [--max-budget-usd, "{budget_usd}"]]
   result: stdout_json:result
   usage: claude_json
@@ -44,11 +44,11 @@ claude-sdk:    # Claude through the Claude Agent SDK (MIT; pip install 'agentic-
   provider: anthropic
   command: ["{python}", -m, agentic_pcb.adapters.claude_sdk_runner, --prompt-file, "{prompt_file}", --cwd, "{root}",
             [--model, "{model}"], [--effort, "{effort}"], --permission-mode, dontAsk,
-            --allowed-tools, "Read,Grep,Glob,Bash(agentic-pcb check *)",
+            --allowed-tools, "Read,Grep,Glob,Bash(agentic-pcb check *),Bash(agentic-pcb parts *),WebSearch,WebFetch",
             [--max-turns, "{max_turns}"], [--max-budget-usd, "{budget_usd}"]]
   work: ["{python}", -m, agentic_pcb.adapters.claude_sdk_runner, --prompt-file, "{prompt_file}", --cwd, "{root}",
          [--model, "{model}"], [--effort, "{effort}"], --permission-mode, acceptEdits,
-         --allowed-tools, "Read,Grep,Glob,Edit,Write,Bash,mcp__agentic-pcb",
+         --allowed-tools, "Read,Grep,Glob,Edit,Write,Bash,mcp__agentic-pcb,WebSearch,WebFetch",
          [--max-turns, "{max_turns}"], [--max-budget-usd, "{budget_usd}"]]
   result: stdout_json:result
   usage: claude_json

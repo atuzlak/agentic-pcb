@@ -372,6 +372,10 @@ def cmd_hook(a):
 
 
 def main(argv=None):
+    args = sys.argv[1:] if argv is None else list(argv)
+    if args[:1] == ["parts"]:                  # own argument parser; needs no project
+        from . import parts
+        return parts.main(args[1:])
     ap = argparse.ArgumentParser(prog="agentic-pcb", description=__doc__)
     ap.add_argument("--version", action="version", version=__version__)
     ap.add_argument("--config", help="project file (default: agentic-pcb.yaml in the current folder or above)")
@@ -416,6 +420,8 @@ def main(argv=None):
     p.add_argument("file")
     add("resume", cmd_resume, "resume a run that was paused by its budget")
     add("budget", cmd_budget, "cost of this run and this month against the caps")
+    add("parts", None, "read-only look-ups in a local JLCPCB parts catalogue: "
+                       "`agentic-pcb parts search|show|info --help`")
     p = add("usage", cmd_usage, "record usage (claude -p JSON result or a usage block) in the cost ledger")
     p.add_argument("--role", default="orchestrator")
     p.add_argument("--model", default="")

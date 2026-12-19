@@ -20,7 +20,7 @@ roles:
 reviewer:
   strictness: strict
   visual_schematic_review: true
-prompt_fragments: [existing-tools-first, schematic-readability, cost-first]
+prompt_fragments: [existing-tools-first, schematic-readability, cost-first, parts-data]
 gates:
   schematic:
     add:
