@@ -67,7 +67,11 @@ name is an alias, and runs that began with it keep it. The board house, assembly
 graph ([manufacturing_and_scope.md](manufacturing_and_scope.md)).
 
 In `phases.yaml` a check can apply only for some project values (`when: {fab.house: jlcpcb}`, `unless:`), a
-phase can have `aliases:`, and `profile.yaml` maps the scope levels to phases (`scope_levels`).
+phase can have `aliases:`, and `profile.yaml` maps the scope levels to phases (`scope_levels`). A profile that
+extends another can rename its phases (`rename_phases`; the old name becomes an alias), drop them
+(`remove_phases`) and set their order (`order`). `profiles/general-fine/` does this: general's phases split into
+requirements, architecture, parts, schematic, simulation, placement, routing, firmware, release, docs, final, each
+with a deterministic gate ([workflow_fine.md](workflow_fine.md)).
 
 **Variant** = how the workflow runs: agent and model (and effort) per role, the reviewer's vendor and
 strictness, extra or removed gates per phase, check options, attempt limit, budgets, prompt fragments.
@@ -75,6 +79,9 @@ Variants can `extend` each other. `baseline-bass-interface` reproduces the origi
 the readability and hygiene gates and budget caps; `cross-vendor-review` has the reviewer run on another
 vendor's agent; `low-cost` uses cheaper models; `pilot` is `low-cost` capped for a first real run;
 `redraw` and `redraw-auto` hold the schematic to an agreed circuit and let the redraw engine draw it.
+`review_policy` says who reviews each phase: a role (for example a cheaper `reviewer-light`) or `gates` for no
+review session; without it every phase has the reviewer. `pilot-fine` and `pilot-fine-gates` use it on the
+`general-fine` workflow.
 
 **Phase graph** (YAML):
 
@@ -117,7 +124,8 @@ agentic-pcb done P         re-runs checks + frozen-file hashes + PASS verdict ->
   `sim/limits.json`) are hashed. `refreeze` accepts a changed limits file only if every bound is the same or
   tighter; loosening needs a human at a terminal. Agent hooks (Claude Code) also refuse such edits before
   they happen, but the core check holds without them.
-- **Attempts.** Each review verdict is an attempt. After `max_attempts` failures the phase is `blocked`;
+- **Attempts.** Each review verdict is an attempt (in a phase the review policy leaves to its gates, each
+  gate pass recorded by `done` or the driver). After `max_attempts` failures the phase is `blocked`;
   phases that do not depend on it can continue, and the run ends with the block reported.
 - **Snapshots.** An attempt is one review. With `git_snapshots`, `review --execute` first commits the
   design repository (`agentic-pcb: <phase> attempt <n>`), so every reviewed state can be restored; the
