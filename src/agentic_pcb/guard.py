@@ -88,7 +88,7 @@ def stop(project: Project, max_blocks: int = 8) -> tuple[bool, str]:
     run = st.data.get("run")
     if not run or run.get("paused") or (project.state_dir / "gate_disabled").exists():
         return True, ""
-    pending = [n for n, p in st.data["phases"].items() if p["status"] not in ("done", "blocked")]
+    pending = [n for n in project.phases if st.status(n) not in ("done", "blocked")]
     if not pending:
         return True, ""
     n = int(run.get("stop_blocks", 0)) + 1

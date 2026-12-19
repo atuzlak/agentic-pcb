@@ -77,7 +77,7 @@ class Engine:
                          state_dir=self.p.state_dir)
 
     def review_path(self, phase: str):
-        return self.p.reviews / f"{phase}.md"
+        return self.p.reviews / f"{self.p.resolve_phase(phase)}.md"
 
     def verdict(self, phase: str) -> str | None:
         f = self.review_path(phase)
@@ -96,8 +96,7 @@ class Engine:
 
     # ---------------------------------------------------------------- commands
     def run_checks(self, phase: str, record: bool = True) -> tuple[bool, list[C.Result]]:
-        if phase not in self.p.phases:
-            raise KeyError(f"unknown phase '{phase}' (known: {', '.join(self.p.phases)})")
+        phase = self.p.phase_key(phase)          # also an old name (jlcpcb -> release); KeyError outside the scope
         ctx = self.context()
         for c in self.p.gate_checks(phase):
             params = {k: v for k, v in c.items() if k not in ("check", "id")}
@@ -140,6 +139,7 @@ class Engine:
         return True, ctx.results
 
     def done(self, phase: str) -> tuple[bool, str]:
+        phase = self.p.phase_key(phase)
         st = self.state
         if self.p.variant.require_toolchain_gate and not (st.data.get("run") or {}).get("toolchain_ok"):
             return False, "no run started: `agentic-pcb start` runs the toolchain gate first"
@@ -172,6 +172,7 @@ class Engine:
         return True, f"phase '{phase}' done"
 
     def record_verdict(self, phase: str) -> str | None:
+        phase = self.p.phase_key(phase)
         v = self.verdict(phase)
         if v in ("VERDICT: PASS", "VERDICT: FAIL"):
             a = self.state.data["phases"][phase].get("attempts", 0) + 1
@@ -305,6 +306,7 @@ class Engine:
 
     def attempt_limit(self, phase: str) -> int:
         """The variant's attempt limit plus one attempt per reopening of the phase by a person."""
+        phase = self.p.phase_key(phase)
         return self.p.max_attempts(phase) + int(self.state.data["phases"][phase].get("extra_attempts", 0))
 
     def reopen(self, phase: str, reason: str) -> tuple[bool, str]:
@@ -312,11 +314,12 @@ class Engine:
         depends on it (directly or not) goes back to pending, and the request becomes the findings of the
         phase's next attempt. Recorded as a human input, so a benchmark counts it."""
         phases = self.state.data["phases"]
-        if phase not in phases:
-            return False, f"unknown phase '{phase}' (known: {', '.join(phases)})"
+        phase = self.p.resolve_phase(phase)
+        if phase not in self.p.phases:
+            return False, f"unknown phase '{phase}' (known: {', '.join(self.p.phases)})"
         if not reason.strip():
             return False, "give the reason (the change the person asks for)"
-        deps = {p: list((self.p.phases.get(p) or {}).get("deps") or []) for p in phases}
+        deps = {p: list((self.p.phases.get(p) or {}).get("deps") or []) for p in self.p.phases}
         down, todo = set(), [phase]
         while todo:
             cur = todo.pop()
@@ -361,14 +364,17 @@ class Engine:
         s = self.rec.summary()
         st = self.spend_status()
         completed = self.state.all_done()
+        from .scope import label
         s.update({"cost_usd": st["run_usd"], "completed": completed,
                   "cost_per_completed_board": st["run_usd"] if completed else None,
-                  "phases": {n: p["status"] for n, p in self.state.data["phases"].items()}})
+                  "scope": label(self.p.scope), "outside_scope": list(self.p.out_of_scope),
+                  "phases": {n: self.state.status(n) for n in self.p.phases}})
         return s
 
     # ---------------------------------------------------------------- tracking per attempt
     def begin_attempt(self, phase: str, snapshot: bool = True) -> int:
         """Attempt n of a phase starts when its work goes to review: record it, commit the design state."""
+        phase = self.p.phase_key(phase)
         ph = self.state.data["phases"][phase]
         n = ph.get("attempts", 0) + 1
         if ph.get("status") == "pending":

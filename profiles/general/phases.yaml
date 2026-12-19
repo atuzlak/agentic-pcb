@@ -43,7 +43,7 @@ phases:
         gnd_plane_min_layers: 4
         split_plane_layer: null
         top_side_only: true
-        top_side_reason: "JLCPCB PCBA, one side"
+        top_side_reason: "one-sided assembly"
 
   firmware:
     agent: firmware
@@ -51,16 +51,26 @@ phases:
     checks:
       - {check: firmware, dir: firmware}
 
-  jlcpcb:
+  # The manufacturing package for the board house of the project file (`design.fab`, docs/manufacturing_and_scope.md).
+  # {fab_dir} is jlcpcb/ for JLCPCB (the default), <house>/ for another house, fab/ for generic.
+  release:
     agent: release
+    aliases: [jlcpcb]                   # its name until 2026-12-19; a run that began earlier keeps that name
     deps: [pcb]
     checks:
-      - {check: nonempty, paths: [jlcpcb/order_settings.md, jlcpcb/cost_estimate.md]}
-      - {check: jlcpcb_package, dir: jlcpcb, max_extended: 15, inner_layers: auto, from: design.jlcpcb}
+      - {check: nonempty, paths: ["{fab_dir}/order_settings.md", "{fab_dir}/cost_estimate.md"]}
+      # JLCPCB assembly: the gate of before, unchanged (files, LCSC numbers, stock check, Extended parts)
+      - {check: jlcpcb_package, dir: "{fab_dir}", max_extended: 15, inner_layers: auto, from: design.jlcpcb,
+         when: {fab.house: jlcpcb, fab.assembly: house}}
+      # every other house or assembly mode: the files the assembly mode needs
+      - {check: fab_package, dir: "{fab_dir}", inner_layers: auto, from: design.fab,
+         unless: {fab.house: jlcpcb, fab.assembly: house}}
+      # every house: the package is that of the current board and schematic, within design.board
+      - {check: package_agrees, dir: "{fab_dir}", from: [design.fab, design.board]}
 
   docs:
     agent: docs
-    deps: [jlcpcb, firmware]
+    deps: [release, firmware]
     checks:
       - check: nonempty
         paths: [docs/09_assembly_guide.md, docs/10_test_plan.md, docs/11_risks.md, README.md,
@@ -78,4 +88,4 @@ phases:
   final:
     agent: reviewer
     deps: [docs]
-    include: [architecture, schematic, pcb, firmware, jlcpcb, docs]
+    include: [architecture, schematic, pcb, firmware, release, docs]

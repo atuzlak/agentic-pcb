@@ -27,6 +27,8 @@ def cmd_status(a):
     run = e.state.data.get("run") or {}
     print(f"project {e.p.root.name}  profile {e.p.profile.get('name')}  variant {e.p.variant.name}  "
           f"run {run.get('id', '(not started)')}" + (f"  PAUSED: {run['paused']}" if run.get("paused") else ""))
+    from .driver import scope_line
+    print(scope_line(e.p))
     for n in e.p.phases:
         p = e.state.data["phases"][n]
         deps = ", ".join(e.p.phases[n].get("deps", [])) or "-"
@@ -51,6 +53,7 @@ def cmd_ready(a):
 
 def cmd_check(a):
     e = _engine(a)
+    a.phase = e.p.phase_key(a.phase)              # an old name (jlcpcb) works too
     ok, results = e.run_checks(a.phase)
     text = C.format_results(results, a.phase)
     out = e.p.build / "checks" / f"{a.phase}.txt"
@@ -65,6 +68,7 @@ def cmd_check(a):
 
 def cmd_done(a):
     e = _engine(a)
+    a.phase = e.p.phase_key(a.phase)              # an old name (jlcpcb) works too
     ok, msg = e.done(a.phase)
     print(msg)
     return 0 if ok else 1
@@ -82,6 +86,7 @@ def cmd_start(a):
 def cmd_review(a):
     from . import launcher
     e = _engine(a)
+    a.phase = e.p.phase_key(a.phase)              # an old name (jlcpcb) works too
     ok_budget, why = e.can_start_session()
     attempt = e.begin_attempt(a.phase, snapshot=a.execute)
     _, results = e.run_checks(a.phase)
@@ -124,6 +129,7 @@ def cmd_run(a):
 
 def cmd_verdict(a):
     e = _engine(a)
+    a.phase = e.p.phase_key(a.phase)              # an old name (jlcpcb) works too
     v = e.record_verdict(a.phase)
     print(v or "(no review)")
     return 0 if v == "VERDICT: PASS" else 1
@@ -315,6 +321,21 @@ def cmd_init(a):
         text += ("\n# Limits of this device that the gate checks enforce (profile checks read them with `from: design.<key>`).\n"
                  "# Keep them in step with SPEC.md; the file is frozen when the run starts.\n"
                  + yaml.safe_dump({"design": design}, sort_keys=False, allow_unicode=True))
+    from . import scope as scope_mod
+    sc = extra.pop("scope", None)
+    if a.scope or a.with_ or a.without:                # the command line wins over the spec folder's project.yaml
+        sw = {n.strip(): True for x in a.with_ or [] for n in x.split(",") if n.strip()}
+        sw.update({n.strip(): False for x in a.without or [] for n in x.split(",") if n.strip()})
+        sc = {"level": a.scope or "full", **sw} if sw else (a.scope or "full")
+    try:
+        scope_mod.apply(load_profile(a.profile)[2], scope_mod.parse(sc), profile)   # an unknown phase or level
+    except ValueError as ex:                                                        # fails here, not at `start`
+        print(f"agentic-pcb init: {ex}", file=sys.stderr)
+        return 2
+    if not scope_mod.is_full(scope_mod.parse(sc)):
+        text += ("\n# What this project does (docs/manufacturing_and_scope.md): phases outside the scope are not part\n"
+                 "# of it. Levels: schematic, pcb, release, full; `<phase>: true|false` adds or removes one phase.\n"
+                 + yaml.safe_dump({"scope": sc}, sort_keys=False, allow_unicode=True))
     if extra:
         text += "\n" + yaml.safe_dump(extra, sort_keys=False, allow_unicode=True)
     if "gallery" not in extra:                       # how the board is listed in the gallery (docs/gallery.md)
@@ -505,6 +526,11 @@ def main(argv=None):
                                                      "project.yaml (design limits) is merged into agentic-pcb.yaml")
     p.add_argument("--git", action="store_true", help="also create a git repository with a first commit (the run "
                                                       "driver commits every attempt and every finished phase)")
+    p.add_argument("--scope", choices=["schematic", "pcb", "release", "full"], help="what the project does: "
+                   "schematic (architecture + schematic), pcb (+ layout), release (+ order package), full (default)")
+    p.add_argument("--with", dest="with_", action="append", metavar="PHASE", help="add a phase to the scope, e.g. "
+                   "--with firmware (repeatable, or a comma list)")
+    p.add_argument("--without", action="append", metavar="PHASE", help="leave a phase out, e.g. --without docs")
     add("mcp", cmd_mcp, "serve the same functions over MCP (stdio)")
     p = add("hook", cmd_hook, "agent hook entry point (Claude Code)")
     p.add_argument("event", choices=["pretooluse", "posttooluse", "stop", "subagent-stop", "prompt"])

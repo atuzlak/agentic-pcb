@@ -48,15 +48,15 @@ class Driver:
         self.e, self.execute, self.offline, self.out = engine, execute, offline, out
         self.cfg = {**DEFAULTS, **(engine.p.variant.raw.get("driver") or {})}
         self.max_parallel = max(1, int(max_parallel or self.cfg["max_parallel"]))
-        self.until, self.only = until, only
+        # --until/--only name phases of the project (an old name such as jlcpcb is accepted); they limit this
+        # invocation, while the project's scope says which phases the project has at all (scope.py)
+        self.until = engine.p.phase_key(until) if until else None
+        self.only = [engine.p.phase_key(p) for p in only] if only else None
         self.max_sessions, self.max_hours = max_sessions, max_hours
         self.lock = threading.RLock()
         self.sessions = 0
         self.t0 = time.time()
         self.stop: tuple[str, str] | None = None        # (status, reason): no new sessions after this
-        for p in [until] + list(only or []):
-            if p and p not in engine.p.phases:
-                raise KeyError(f"unknown phase '{p}' (known: {', '.join(engine.p.phases)})")
 
     # ------------------------------------------------------------------ which phases
     def targets(self) -> list[str]:
@@ -91,6 +91,7 @@ class Driver:
         sp = e.spend_status()
         L.append(f"project {e.p.root}  profile {e.p.profile.get('name')}  variant {e.p.variant.name}  "
                  f"run {run.get('id', '(not started: `run --execute` starts it with the toolchain gate)')}")
+        L.append(scope_line(e.p))
         L.append(f"budget: run USD {sp['run_usd']:.2f} of {sp['budget_usd_per_run']}, month USD {sp['month_usd']:.2f} "
                  f"of {sp['budget_usd_per_month']}" + (f"  PAUSED: {run['paused']}" if run.get("paused") else ""))
         L.append(f"parallel phases: {self.max_parallel}, attempts per phase: {e.p.variant.max_attempts}, "
@@ -457,6 +458,15 @@ class Driver:
                      "phases that do not depend on them were finished.")
         return {"status": status, "reason": reason, "exit": EXIT.get(status, 1), "phases": st,
                 "sessions": self.sessions, "summary": summary, "finished_at": now()}
+
+
+def scope_line(p) -> str:
+    """One line on the scope and the manufacturer of a project, for `run` and `status`."""
+    from .fab import LABEL
+    from .scope import label
+    out = f"scope {label(p.scope)}" + (f" (not part of this project: {', '.join(p.out_of_scope)})" if p.out_of_scope else "")
+    out += f"; made by {LABEL[p.fab['house']]}, assembly {p.fab['assembly']}, parts from {p.fab['source']}"
+    return out + (f", order package in {p.fab['dir']}/" if p.resolve_phase("release") in p.phases else "")
 
 
 def main_cli(engine, a) -> int:

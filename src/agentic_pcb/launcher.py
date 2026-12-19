@@ -48,9 +48,33 @@ def expand(template: list, values: dict) -> list[str]:
     return out
 
 
+def scope_lines(project: Project, review: bool = False) -> list[str]:
+    """What a session must know about the project's scope (scope.py): nothing for a full project."""
+    from .scope import is_full, label
+    if is_full(project.scope) or not project.out_of_scope:
+        return []
+    out = [f"- Scope of this project: **{label(project.scope)}**. Its phases: {', '.join(project.phases)}. Not part of "
+           f"this project: {', '.join(project.out_of_scope)}."]
+    if review:
+        out.append("- Review only what is in the scope. Outputs of the phases outside it (for example a board, an order "
+                   "package, firmware or documents those phases would make) are not expected: their absence is no "
+                   "finding, and SPEC.md requirements that only they could meet are out of scope (say so in one line).")
+    else:
+        out.append("- Do not produce the outputs of phases outside the scope.")
+    return out
+
+
+def manufacturing_text(project: Project) -> str:
+    """The section 'Manufacturing and parts' (fab.py) of AGENTS.md and of every session prompt."""
+    from .fab import describe
+    return describe(project.fab, project.fab.get("dir", "jlcpcb"), project.design,
+                    package=project.resolve_phase("release") in project.phases)
+
+
 def review_prompt(project: Project, phase: str) -> str:
     tmpl = find_resource("agents", "reviewer").read_text()
     body = tmpl.split("---", 2)[-1] if tmpl.startswith("---") else tmpl
+    phase = project.phase_key(phase)
     strict = project.variant.reviewer.get("strictness", "strict")
     checks = [c.get("check") for c in project.gate_checks(phase)]
     visual = project.variant.reviewer.get("visual_schematic_review", True) and phase in (
@@ -63,10 +87,12 @@ def review_prompt(project: Project, phase: str) -> str:
              f"- Strictness: **{strict}** ({STRICTNESS[strict]}).",
              "- You have read-only tools. Your final message IS the review: the tool writes it to "
              f"`reviews/{phase}.md`. It must end with the line `VERDICT: PASS` or `VERDICT: FAIL`."]
+    lines += scope_lines(project, review=True)
     if visual:
         lines.append("- This phase includes the schematic: do the readability and maintainability review with the "
                      "rendered pages in `build/readability/png/` and `build/readability/report.md` (section "
                      "\"Schematic readability and maintainability\" above).")
+    lines += ["", manufacturing_text(project)]
     for frag in project.variant.prompt_fragments:
         p = project.profile_file(f"prompts/{frag}.md")
         if p.is_file():
@@ -91,6 +117,7 @@ def role_text(role: str) -> str:
 def work_prompt(project: Project, phase: str, role: str, attempt: int = 1, findings: str = "",
                 fix_only: bool = False, limit: int | None = None) -> str:
     """Prompt of a work session started by the run driver: role, phase, gates, earlier findings."""
+    phase = project.phase_key(phase)
     spec = project.phases[phase]
     checks = list(dict.fromkeys(c.get("check") for c in project.gate_checks(phase)))
     deps = spec.get("deps", [])
@@ -108,6 +135,7 @@ def work_prompt(project: Project, phase: str, role: str, attempt: int = 1, findi
               "- This is an unattended run: do not ask questions; decide, and record assumptions in "
               "`docs/00_assumptions.md` and decisions in `DECISIONS.md`.",
               "- End with a short summary of what you produced and what is still open."]
+    lines += scope_lines(project)
     if fix_only:
         lines.append("- This phase has no design role of its own: fix exactly the findings below, in whichever files "
                      "they concern, with the smallest change that resolves them.")
@@ -115,6 +143,7 @@ def work_prompt(project: Project, phase: str, role: str, attempt: int = 1, findi
         lines += ["", f"## Findings to resolve (from attempt {attempt - 1})", "",
                   "The previous attempt did not pass. Resolve every finding; never weaken a check to do so.", "",
                   findings.strip()[:20000]]
+    lines += ["", manufacturing_text(project)]
     for frag in project.variant.prompt_fragments:
         p = project.profile_file(f"prompts/{frag}.md")
         if p.is_file():

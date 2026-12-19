@@ -14,3 +14,12 @@ paths:                       # defaults; the project file overrides them
 freeze:
   on_start: [SPEC.md, agentic-pcb.yaml]
 roles: [architect, schematic, layout, firmware, release, enclosure, docs, measurement, sim-validation, reviewer]
+# The gates of this profile reproduce the bass-interface run, whose boards and front/rear panels were made by
+# JLCPCB: other houses (design.fab.house) are refused here; use the general profile for them.
+fab_houses: [jlcpcb]
+# `scope:` in the project file (docs/manufacturing_and_scope.md); full is every phase.
+scope_levels:
+  schematic: [architecture, schematic]
+  pcb: [pcb]
+  release: [release]
+scope_always: [final]

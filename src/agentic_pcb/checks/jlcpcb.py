@@ -1,4 +1,8 @@
-"""JLCPCB PCBA order package: Gerber zip, BOM/CPL consistency, LCSC numbers, stock, Extended parts."""
+"""JLCPCB PCBA order package: Gerber zip, BOM/CPL consistency, LCSC numbers, stock, Extended parts.
+
+The Gerber and BOM/CPL part of it (``gerber_files``, ``bom_cpl_files``) is shared with the generic order
+package of every other house (``fab_package.py``); ``jlcpcb_package`` gives the same results, in the same
+order, as before the split (tests/test_fab_scope.py holds it to that)."""
 from __future__ import annotations
 
 import csv
@@ -25,17 +29,14 @@ def col(row: dict, *names: str) -> str:
     return ""
 
 
-@register("jlcpcb_package")
-def jlcpcb_package(ctx, dir: str = "jlcpcb", max_extended: int = 15, inner_layers=("in1", "in2"),
-                   pcb: str = "{pcb}"):
-    """``inner_layers``: names that must appear in the Gerber zip; ``auto`` takes them from the board
-    (a 2-layer board has none, a 4-layer board In1 and In2), for profiles that leave the layer count open."""
-    d = ctx.fmt(dir).rstrip("/")
+def gerber_files(ctx, d: str, inner_layers=("in1", "in2"), pcb: str = "{pcb}") -> bool:
+    """Gerber zip of the package ``d``: exists, is a zip, has the inner layers, a drill file and the outline.
+    False only when the board file needed for ``inner_layers: auto`` is missing (the caller stops then)."""
     if inner_layers == "auto":
         from ..kicad.board import board_info
         board = ctx.path(pcb)
         if not ctx.check(board.is_file(), "PCB file exists (inner layers of the Gerbers are taken from it)"):
-            return
+            return False
         inner_layers = tuple(f"in{i}" for i in range(1, len(board_info(board)[0]) - 1))
     gz = ctx.path(f"{d}/gerbers.zip")
     if ctx.check(gz.is_file(), f"{d}/gerbers.zip exists"):
@@ -50,10 +51,32 @@ def jlcpcb_package(ctx, dir: str = "jlcpcb", max_extended: int = 15, inner_layer
                       "gerbers contain board outline")
         except zipfile.BadZipFile:
             ctx.fail("gerbers.zip is a valid zip")
+    return True
+
+
+def bom_cpl_files(ctx, d: str, cpl: bool = True):
+    """(BOM rows, CPL rows or None) of the package ``d``, or None if a file that is needed is missing."""
     bom_p, cpl_p = ctx.path(f"{d}/bom.csv"), ctx.path(f"{d}/cpl.csv")
-    if not (ctx.check(bom_p.is_file(), f"{d}/bom.csv exists") & ctx.check(cpl_p.is_file(), f"{d}/cpl.csv exists")):
+    have = ctx.check(bom_p.is_file(), f"{d}/bom.csv exists")
+    if cpl:
+        have &= ctx.check(cpl_p.is_file(), f"{d}/cpl.csv exists")
+    if not have:
+        return None
+    return read_csv(bom_p), (read_csv(cpl_p) if cpl else None)
+
+
+@register("jlcpcb_package")
+def jlcpcb_package(ctx, dir: str = "jlcpcb", max_extended: int = 15, inner_layers=("in1", "in2"),
+                   pcb: str = "{pcb}"):
+    """``inner_layers``: names that must appear in the Gerber zip; ``auto`` takes them from the board
+    (a 2-layer board has none, a 4-layer board In1 and In2), for profiles that leave the layer count open."""
+    d = ctx.fmt(dir).rstrip("/")
+    if not gerber_files(ctx, d, inner_layers, pcb):
         return
-    bom, cpl = read_csv(bom_p), read_csv(cpl_p)
+    files = bom_cpl_files(ctx, d)
+    if files is None:
+        return
+    bom, cpl = files
     gs = set()
     gs_p = ctx.path(f"{d}/global_sourcing.csv")
     if gs_p.is_file():

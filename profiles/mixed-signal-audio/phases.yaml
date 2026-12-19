@@ -55,8 +55,9 @@ phases:
     checks:
       - {check: firmware, dir: firmware}
 
-  jlcpcb:
+  release:                             # JLCPCB only in this profile (profile.yaml: fab_houses)
     agent: release
+    aliases: [jlcpcb]                  # its name until 2026-12-19 (and in the reference run)
     deps: [pcb]
     checks:
       - {check: nonempty, paths: [jlcpcb/order_settings.md, jlcpcb/cost_estimate.md]}
@@ -86,7 +87,7 @@ phases:
 
   docs:
     agent: docs
-    deps: [jlcpcb, enclosure, firmware]
+    deps: [release, enclosure, firmware]
     checks:
       - check: nonempty
         paths: [docs/09_assembly_guide.md, docs/10_test_plan.md, docs/11_risks.md, docs/12_compliance.md,
@@ -103,7 +104,7 @@ phases:
   final:
     agent: reviewer
     deps: [docs]
-    include: [architecture, schematic, pcb, firmware, jlcpcb, enclosure, docs]
+    include: [architecture, schematic, pcb, firmware, release, enclosure, docs]
 
   # bring-up preparation (round 1 of the reference run)
   measurement_kit:

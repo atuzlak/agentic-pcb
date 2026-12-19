@@ -25,7 +25,8 @@ GENERATED = ["*.gbr", "*.gbl", "*.gtl", "*.drl", "*.zip", "*.step", "*.stp", "*.
 ROOT_ALLOW = ["README*", "LICENSE*", "SPEC.md", "DECISIONS.md", "CHANGELOG*", "AGENTS.md", "CLAUDE.md", "GEMINI.md",
               ".gitignore", ".gitattributes", "agentic-pcb.yaml", ".agentic-pcb", ".claude", ".codex", ".gemini",
               ".cursor", ".mcp.json", "pyproject.toml", "hardware", "docs", "sim", "firmware", "mechanical",
-              "enclosure", "jlcpcb", "production", "reviews", "build", "bringup", "scripts", "test", "tests"]
+              "enclosure", "jlcpcb", "production", "reviews", "build", "bringup", "scripts", "test", "tests",
+              "fab", "pcbway", "aisler", "eurocircuits"]                 # order packages of other houses (fab.py)
 GENERATOR_RE = re.compile(r"generated (from|by)|source of this schematic|edit (it )?there|do not edit", re.I)
 OFFICIAL_URI = re.compile(r"^\$\{KICAD\d*_(SYMBOL|FOOTPRINT|3DMODEL)_DIR\}/")
 

@@ -55,6 +55,8 @@ class ReplayAgent(Agent):
             if found is None:
                 raise FileNotFoundError(f"replay manifest '{m}' not found (looked in {[str(c) for c in cands]})")
             m = yaml.safe_load(found.read_text()) or {}
+        # phases of the manifest under the names this project uses (an old name such as jlcpcb works too)
+        m = {**m, "phases": {project.resolve_phase(k): v for k, v in (m.get("phases") or {}).items()}}
         self.manifest = m
         src = self.cfg.get("source") or os.environ.get(str(m.get("source_env") or ""), "")
         self.source = Path(os.path.expandvars(str(src))).expanduser() if src else None
@@ -62,7 +64,8 @@ class ReplayAgent(Agent):
     # ------------------------------------------------------------------ helpers
     def injected(self, phase: str, attempt: int, key: str):
         for inj in self.cfg.get("inject") or []:
-            if inj.get("phase") == phase and int(inj.get("attempt", 1)) == attempt and key in inj:
+            if (self.project.resolve_phase(str(inj.get("phase"))) == phase and int(inj.get("attempt", 1)) == attempt
+                    and key in inj):
                 return inj[key]
         return None
 

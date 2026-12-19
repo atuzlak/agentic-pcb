@@ -6,7 +6,7 @@ semantics, plus attempts, a blocked state after the attempt limit, and a recorde
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from .recorder import now
@@ -60,6 +60,7 @@ def topo_order(phases: dict) -> list[str]:
 class State:
     path: Path
     data: dict
+    names: list = field(default_factory=list)      # the phases of the project (inside its scope)
 
     @classmethod
     def load(cls, state_dir: Path, phases: dict) -> "State":
@@ -72,7 +73,7 @@ class State:
         data.setdefault("phases", {})
         for n in phases:
             data["phases"].setdefault(n, {"status": "pending", "attempts": 0})
-        return cls(p, data)
+        return cls(p, data, list(phases))
 
     def save(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -91,7 +92,10 @@ class State:
                 and all(self.status(d) == "done" for d in phases[n].get("deps", []))]
 
     def all_done(self) -> bool:
-        return all(p["status"] == "done" for p in self.data["phases"].values())
+        """Every phase of the project is done. A phase that the state file still holds but the project no longer
+        has (outside a changed scope) does not count."""
+        names = self.names or list(self.data["phases"])
+        return all(self.data["phases"][n]["status"] == "done" for n in names)
 
     def start_run(self, run_id: str, info: dict):
         self.data["run"] = {"id": run_id, "started": now(), **info}

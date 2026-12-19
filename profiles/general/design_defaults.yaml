@@ -8,5 +8,10 @@ cost:
 board:
   copper_layers: [2, 4]  # allowed layer counts; one number if the SPEC fixes it
   max_outline_mm: [100, 100]
+fab:                     # who makes the board (docs/manufacturing_and_scope.md); JLCPCB is the default
+  house: jlcpcb          # jlcpcb | pcbway | aisler | eurocircuits | generic
+  assembly: house        # house (the house fits the parts) | hand | none (bare boards)
+parts:
+  source: jlcpcb         # jlcpcb | lcsc (local catalogue) | mouser | digikey | any (the supplier's own pages)
 jlcpcb:
-  max_extended: 15       # at most this many Extended part types
+  max_extended: 15       # JLCPCB assembly: at most this many Extended part types

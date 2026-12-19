@@ -30,8 +30,10 @@ apply and say so ("none").
 7. <operating temperature, supply range, humidity, indoor/outdoor, ESD exposure>
 
 ## 8. Manufacturing and cost
-8. <assembler and process (default: JLCPCB PCBA, one board <= 100 x 100 mm, parts on one side, Basic parts
-   where possible), layers, number of units, target and hard per-unit cost with currency>
+8. <board house and assembly: by the house, by hand, or none (bare boards); where the parts are bought (default
+   and recommendation: JLCPCB PCBA with parts from its library, one board <= 100 x 100 mm, parts on one side,
+   Basic parts where possible); layers, number of units, target and hard per-unit cost with currency. Copy the
+   house, the assembly mode and the parts source into `design.fab` and `design.parts` of agentic-pcb.yaml>
 
 ## 9. Mechanics
 9. <board outline and mounting, enclosure or none, connectors at the edge>
@@ -40,7 +42,8 @@ apply and say so ("none").
 10. <EMC, RoHS, safety, markings for the target market>
 
 ## 11. Deliverables
-11. <order package, documentation, test plan, renders, firmware>
+11. <order package, documentation, test plan, renders, firmware. If only part of the design is wanted (for
+    example the schematic only), say so here and set `scope:` in agentic-pcb.yaml>
 
 ## 12. Device-type requirements (optional)
 12. <requirements only this kind of device has, e.g. audio: noise and distortion; RF: band and output

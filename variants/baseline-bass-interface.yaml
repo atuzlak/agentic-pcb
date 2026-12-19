@@ -12,3 +12,6 @@ reviewer:
   visual_schematic_review: false
 prompt_fragments: [existing-tools-first]
 gates: {}
+# The reference run called the manufacturing phase `jlcpcb`; the regression and the replay keep that name, so
+# their states, reviews and commits match the original run (docs/manufacturing_and_scope.md).
+phase_names: {release: jlcpcb}

@@ -7,11 +7,15 @@ the project's files. Relative paths in it are relative to the config file.
 from __future__ import annotations
 
 import copy
+import json
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
+
+from . import fab as fab_mod
+from . import scope as scope_mod
 
 PKG = Path(__file__).resolve().parent
 REPO = PKG.parent.parent                       # source checkout: <repo>/src/agentic_pcb
@@ -117,6 +121,43 @@ def load_profile(name: str, _seen: tuple = ()) -> tuple[list[Path], dict, dict]:
     return dirs, prof, phases
 
 
+def rename_phases(phases: dict, pinned: dict, state_dir: Path) -> tuple[dict, dict]:
+    """Old phase names (``aliases:`` of a phase in phases.yaml, e.g. ``release`` was called ``jlcpcb`` until
+    2026-12-19). A project keeps the old name when its run state already records the phase under it (a run that
+    began before the rename), or when ``phase_names: {<phase>: <old name>}`` in the project file or the variant
+    pins it. Returns (the phases under the names this project uses, {every name and old name: name used}).
+    References in ``deps`` and ``include`` may use either name."""
+    try:
+        in_state = set((json.loads((state_dir / "state.json").read_text()) or {}).get("phases") or {})
+    except (OSError, ValueError, AttributeError):
+        in_state = set()
+    use = {}
+    for n, spec in phases.items():
+        aliases = [str(a) for a in spec.get("aliases") or []]
+        want = pinned.get(n)
+        if want is not None and want != n and want not in aliases:
+            raise ValueError(f"phase_names: '{n}: {want}': '{want}' is not an old name of phase '{n}' "
+                             f"(old names: {', '.join(aliases) or 'none'})")
+        if want is None and n not in in_state:
+            want = next((a for a in aliases if a in in_state), None)
+        use[n] = want or n
+    resolve = {use[n]: use[n] for n in phases}
+    for n, spec in phases.items():
+        for a in [n] + [str(a) for a in spec.get("aliases") or []]:
+            resolve.setdefault(a, use[n])
+    out = {}
+    for n, spec in phases.items():
+        s = copy.deepcopy(spec)
+        for k in ("deps", "include"):
+            if s.get(k):
+                s[k] = [resolve.get(d, d) for d in s[k]]
+        old = [a for a in [n] + [str(a) for a in spec.get("aliases") or []] if a != use[n]]
+        if old:
+            s["aliases"] = old
+        out[use[n]] = s
+    return out, resolve
+
+
 @dataclass
 class Project:
     config_path: Path | None
@@ -132,6 +173,11 @@ class Project:
     variant: Variant
     raw: dict
     profile_dirs: list = field(default_factory=list)     # profile_dir and the profiles it extends
+    design: dict = field(default_factory=dict)           # `design:` of the project file, fab/parts with defaults
+    fab: dict = field(default_factory=dict)              # fab.settings(): house, assembly, source, dir
+    scope: dict = field(default_factory=lambda: {"level": "full", "switches": {}})
+    out_of_scope: list = field(default_factory=list)     # phases of the profile that this project does not do
+    phase_alias: dict = field(default_factory=dict)      # every phase name and old name -> name used here
 
     @classmethod
     def load(cls, config: str | Path | None = None, root: str | Path | None = None,
@@ -158,18 +204,78 @@ class Project:
         phases = deep_merge(phases, raw.get("extra_phases", {}))
         var = Variant.load(variant or raw.get("variant") or profile.get("default_variant"))
         var = Variant.load(deep_merge(var.raw, raw.get("variant_overrides", {}))) if raw.get("variant_overrides") else var
+        state_dir = rel("state_dir", ".agentic-pcb")
+        phases, alias = rename_phases(phases, {**(var.raw.get("phase_names") or {}), **(raw.get("phase_names") or {})},
+                                      state_dir)
+        # manufacturer, assembly and parts source (fab.py); a profile may support only some houses
+        design = copy.deepcopy(raw.get("design")) if isinstance(raw.get("design"), dict) else {}
+        try:
+            fab = fab_mod.settings(design)
+        except ValueError as ex:
+            raise ValueError(f"{cfg_path}: {ex}") from None
+        houses = profile.get("fab_houses")
+        if houses and fab["house"] not in houses:
+            raise ValueError(f"{cfg_path}: profile '{profile.get('name')}' supports design.fab.house "
+                             f"{', '.join(houses)} only (found: {fab['house']})")
+        design["fab"] = {**(design.get("fab") or {}), "house": fab["house"], "assembly": fab["assembly"]}
+        design["parts"] = {**(design.get("parts") or {}), "source": fab["source"]}
+        unknown = sorted(k for k in (raw.get("gates") or {}) if alias.get(k, k) not in phases)
+        if unknown:
+            raise ValueError(f"{cfg_path}: gates for unknown phase(s) {', '.join(unknown)} (phases: {', '.join(phases)})")
+        # scope (scope.py): phases outside it are not part of this project at all
+        try:
+            scope = scope_mod.parse(raw.get("scope"))
+            phases, outside = scope_mod.apply(phases, scope, profile, lambda n: alias.get(n, n))
+        except ValueError as ex:
+            raise ValueError(f"{cfg_path}: {ex}") from None
         python = str(raw.get("python", "python3"))
         if "/" in python and not os.path.isabs(python):
             python = str(proj_root / python)
-        paths = {**profile.get("paths", {}), **raw.get("paths", {})}
+        paths = {**profile.get("paths", {}), "fab_dir": fab["dir"], **raw.get("paths", {})}
+        fab["dir"] = str(paths["fab_dir"])
         b = Path(build).resolve() if build else rel("build", "build")
-        unknown = sorted(set(raw.get("gates") or {}) - set(phases))
-        if unknown:
-            raise ValueError(f"{cfg_path}: gates for unknown phase(s) {', '.join(unknown)} (phases: {', '.join(phases)})")
-        return cls(config_path=cfg_path, root=proj_root, build=b, state_dir=rel("state_dir", ".agentic-pcb"),
+        return cls(config_path=cfg_path, root=proj_root, build=b, state_dir=state_dir,
                    reviews=(proj_root / raw.get("reviews", "reviews")), python=python, paths=paths,
                    profile_dir=prof_dir, profile=profile, phases=phases, variant=var, raw=raw,
-                   profile_dirs=prof_dirs)
+                   profile_dirs=prof_dirs, design=design, fab=fab, scope=scope, out_of_scope=outside,
+                   phase_alias=alias)
+
+    # -- phase names: the name this project uses for a phase, also when an old name is given
+    def resolve_phase(self, name: str) -> str:
+        return self.phase_alias.get(name, name)
+
+    def phase_key(self, name: str) -> str:
+        """The phase's name in this project; KeyError for an unknown phase or one outside the scope."""
+        n = self.resolve_phase(name)
+        if n in self.phases:
+            return n
+        if n in self.out_of_scope:
+            raise KeyError(f"phase '{name}' is outside the scope of this project (scope: "
+                           f"{scope_mod.label(self.scope)}; phases: {', '.join(self.phases)})")
+        raise KeyError(f"unknown phase '{name}' (known: {', '.join(self.phases)})")
+
+    def _phase_entry(self, table: dict | None, phase: str) -> dict:
+        """Entry of a per-phase table (variant or project gates) under the phase's name or an old name."""
+        for k, v in (table or {}).items():
+            if self.resolve_phase(k) == phase:
+                return v or {}
+        return {}
+
+    # -- values of the `design:` block (with the defaults of fab.py), and conditions on them
+    def design_value(self, dotted: str):
+        v = self.design
+        for k in str(dotted).split("."):
+            v = v.get(k) if isinstance(v, dict) else None
+        return v
+
+    def applies(self, c: dict) -> bool:
+        """``when: {fab.house: jlcpcb}`` keeps a check only if every key has the value (or one of a list);
+        ``unless:`` drops it if every key has. Keys are paths below ``design``. Removes both keys from ``c``."""
+        when, unless = c.pop("when", None), c.pop("unless", None)
+
+        def holds(cond: dict) -> bool:
+            return all(self.design_value(k) in (v if isinstance(v, list) else [v]) for k, v in cond.items())
+        return (not when or holds(when)) and not (unless and holds(unless))
 
     # -- files of the profile: its own folder first, then the profiles it extends
     def profile_file(self, rel: str) -> Path:
@@ -185,6 +291,7 @@ class Project:
     # -- gates of a phase after the variant is applied
     def gate_checks(self, phase: str, _seen=None) -> list[dict]:
         _seen = _seen or set()
+        phase = self.phase_key(phase)
         if phase in _seen:
             raise ValueError(f"include cycle at phase '{phase}'")
         _seen = _seen | {phase}
@@ -193,7 +300,7 @@ class Project:
         for inc in p.get("include", []):
             checks += self.gate_checks(inc, _seen)
         checks += [dict(c) for c in p.get("checks", [])]
-        g = self.variant.gates.get(phase, {})
+        g = self._phase_entry(self.variant.gates, phase)
         if "replace" in g:
             checks = [dict(c) for c in g["replace"]]
         remove = set(g.get("remove", []))
@@ -201,8 +308,8 @@ class Project:
         checks += [dict(c) for c in g.get("add", [])]
         # gates of this device from the project file (e.g. the simulation limits of its spec): added only,
         # after the variant, so a variant cannot drop them; the project file is frozen when the run starts
-        checks += [dict(c) for c in ((self.raw.get("gates") or {}).get(phase) or {}).get("add", [])]
-        checks = [self.with_project_values(c) for c in checks]
+        checks += [dict(c) for c in self._phase_entry(self.raw.get("gates"), phase).get("add", [])]
+        checks = [self.with_project_values(c) for c in checks if self.applies(c)]
         for c in checks:                    # the variant is the experiment knob: its options win
             c.update({k: v for k, v in self.variant.check_options.get(c.get("check"), {}).items() if k != "check"})
         return checks
@@ -214,13 +321,16 @@ class Project:
         src, req = c.pop("from", None), c.pop("require", [])
         if not src:
             return c
-        vals = self.raw
-        for key in str(src).split("."):
-            vals = vals.get(key) if isinstance(vals, dict) else None
-        if isinstance(vals, dict):
-            c.update({k: v for k, v in vals.items() if v is not None})
+        for one in (src if isinstance(src, list) else [src]):
+            keys = str(one).split(".")
+            vals = self.design if keys[0] == "design" else self.raw     # design: with the defaults of fab.py
+            for key in keys[1:] if keys[0] == "design" else keys:
+                vals = vals.get(key) if isinstance(vals, dict) else None
+            if isinstance(vals, dict):
+                c.update({k: v for k, v in vals.items() if v is not None})
         missing = [k for k in req if c.get(k) is None]
         if missing:
+            src = src if isinstance(src, str) else ", ".join(src)
             return {"check": "project_parameters", "needed_by": c.get("check"), "source": src, "missing": missing}
         return c
 
@@ -234,4 +344,4 @@ class Project:
         return out
 
     def max_attempts(self, phase: str) -> int:
-        return int(self.phases[phase].get("max_attempts", self.variant.max_attempts))
+        return int(self.phases[self.phase_key(phase)].get("max_attempts", self.variant.max_attempts))

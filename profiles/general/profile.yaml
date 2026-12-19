@@ -1,7 +1,7 @@
-# Profile: any small electronic device on one PCB, KiCad 10+, JLCPCB assembly. The default profile.
-# Device-type profiles (e.g. mixed-signal-audio) add type-specific requirements and checks on top.
+# Profile: any small electronic device on one PCB, KiCad 10+, made by JLCPCB (default) or another house.
+# The default profile. Device-type profiles (e.g. mcu-board) add type-specific requirements and checks on top.
 name: general
-description: any small electronic device on one PCB (2 or 4 layers), KiCad 10+, JLCPCB PCBA; no device-type assumptions
+description: any small electronic device on one PCB (2 or 4 layers), KiCad 10+, any board house (default JLCPCB PCBA); no device-type assumptions
 default_variant: default
 spec_template: spec_template.md
 limits_schema: limits.schema.json
@@ -14,3 +14,10 @@ paths:                       # defaults; the project file overrides them
 freeze:
   on_start: [SPEC.md, agentic-pcb.yaml]
 roles: [architect, schematic, layout, firmware, release, docs, reviewer]
+# `scope:` in the project file (docs/manufacturing_and_scope.md): each level adds phases to the one before;
+# full is every phase. The final review is always part of a project.
+scope_levels:
+  schematic: [architecture, schematic]
+  pcb: [pcb]
+  release: [release]
+scope_always: [final]

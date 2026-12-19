@@ -30,7 +30,9 @@ def build_server(project_args):
     def status() -> dict:
         """Phases with status and attempts, run id, cost against the budget caps."""
         e = engine()
-        return {"run": e.state.data.get("run"), "phases": e.state.data["phases"], "cost": e.spend_status()}
+        from .scope import label
+        return {"run": e.state.data.get("run"), "scope": label(e.p.scope), "fab": e.p.fab,
+                "phases": {n: e.state.data["phases"][n] for n in e.p.phases}, "cost": e.spend_status()}
 
     @srv.tool(annotations=ro)
     def ready() -> list[str]:
@@ -42,7 +44,9 @@ def build_server(project_args):
     @srv.tool()
     def check(phase: str) -> dict:
         """Run the gate checks of one phase; outputs go to build/."""
-        ok, results = engine().run_checks(phase)
+        e = engine()
+        phase = e.p.phase_key(phase)
+        ok, results = e.run_checks(phase)
         return {"phase": phase, "ok": ok, "results": [r.as_dict() for r in results],
                 "text": C.format_results(results, phase)}
 
@@ -57,6 +61,7 @@ def build_server(project_args):
         """Dry run: the command that would start the independent reviewer as a fresh session."""
         from . import launcher
         e = engine()
+        phase = e.p.phase_key(phase)
         plan = launcher.plan(e.p, "reviewer", phase, launcher.review_prompt(e.p, phase))
         return {"agent": plan.agent, "command": plan.shell(), "prompt_file": str(plan.prompt_file)}
 
