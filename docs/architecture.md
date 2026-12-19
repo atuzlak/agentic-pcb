@@ -237,7 +237,55 @@ ways:
 | `redraw/engine.py`, `write.py` | blocks on a sheet, top sheet with sheet pins, KiCad files |
 | `redraw/proof.py` | the report; `checks/erc_baseline.py` and `checks/netlist_equivalence.py` are the gates |
 
-Results and limits: [milestone1_report.md](milestone1_report.md); why no existing tool:
+### Interface of the engine
+
+**Input**, one of three; the engine reads it and writes nothing next to it:
+
+| Input | What it carries | Symbols, frames, notes |
+|---|---|---|
+| root `.kicad_sch` of a project | circuit and drawing | the project's own symbols (uuids and instance paths kept, so a board still belongs to the schematic), frames with titles and notes, title blocks |
+| KiCad XML netlist (`kicad-cli sch export netlist --format kicadxml`) | circuit only | symbols from the installed KiCad libraries and `--symbols`; sheets from the netlist's sheet paths (large flat circuits are split); blocks formed by the engine |
+| circuit description `.json` / `.yaml` (`agentic-pcb redraw --describe` prints the format) | parts with library symbol, value, footprint, fields; nets as lists of `REF.pin`; optional sheets, blocks with titles, notes, title block | as for a netlist |
+
+A drawing whose hierarchy the engine cannot keep (more than one level, a sheet file used several
+times) is drawn from its netlist instead, one sheet per sheet instance, and the report says so.
+
+**Command:** `agentic-pcb redraw <input> <out_dir>` with `--no-route`, `--no-render`,
+`--drop-comment REGEX`, `--replace OLD=NEW`, and for an input without a drawing `--symbols PATH`,
+`--power-flag NET|auto`, `--name`, `--project FILE.kicad_pro`, `--erc-reference JSON`. Exit code 0
+only if the netlist is identical and ERC shows no error that the reference does not have.
+
+**Function:** `agentic_pcb.redraw.engine.redraw(src_root, out_dir, opts=None, verify=True) -> Result`,
+then `agentic_pcb.redraw.proof.prove(src_root, result, render=True, dpi=100, erc_reference=None) -> dict`
+(the report). `Result` holds `out_root`, `sheets` (statistics and paper size per sheet), `warnings`,
+`comparison`, `renamed`, and `equivalent`. Keys of `opts`, all optional: `route` (default true),
+`max_route` (70 grid units inside a sheet), `max_route_root` (200, top sheet), `text_replace`,
+`drop_comments`, `flatten` (true), and without a drawing `symbols`, `power_flags`, `name`,
+`project`, `sheet_parts` (60 parts per sheet), `rehome_units`.
+
+**Output** in `<out_dir>`: a complete KiCad project (`.kicad_pro`, root and sub-sheets), and in
+`.redraw/` the proof: `redraw_report.md` and `.json`, `netlist_equivalence.md`,
+`source/<name>.netlist.xml` and `source/erc.json` (the reference files for the gates
+`netlist_equivalence` and `erc_baseline`), `redrawn/` with the same for the new drawing.
+
+**Guarantees and what is not promised.** Same components with all fields, same pins on the same
+nets, same no-connect pins and net classes; only net names may change (a signal that crosses sheets
+becomes `/sheet/NAME`; a net that is wired completely has its name written on a wire). A net class
+that the source gives through a directive label, or through a wildcard that the new name no longer
+matches, is kept by a pattern in the redrawn project file. The drawing is deterministic: the same
+input gives the same files. Readability is
+not guaranteed: the engine warns in the report where it had to fall back to names, and the
+judgement stays with a human looking at the pages.
+
+**Drawing rules in short** (details in [milestone2_report.md](milestone2_report.md)): signal flow
+left to right, ground down, supplies up; every block in a titled frame; blocks packed on the
+smallest standard paper that holds them; the top sheet in columns by signal flow with sheet pins
+ordered for few crossings; a part with seven or more signal pins keeps signal names at its pins and
+gets its small circuits (series resistor, pull-up, crystal, test point, decoupling) drawn at the
+pin; decoupling of up to three capacitors at the supply pin, more in one row per supply.
+
+Results and limits: [milestone1_report.md](milestone1_report.md),
+[milestone2_report.md](milestone2_report.md); why no existing tool:
 [schematic_engine_survey.md](schematic_engine_survey.md).
 
 ## What is our own code, and why

@@ -88,10 +88,29 @@ symbol) and keeps KiCad's own text, so the embedded copy is the library's. Check
 itself: ERC reports no `lib_symbol_mismatch` for the 417 parts of bass-interface drawn from its
 netlist alone, and the netlist comparison includes library name, pin types and units of every part.
 
+## Milestone 2: page packing and the top sheet (2026-12-19)
+
+No further tool was searched for or tried for these two steps, and none was added as a dependency.
+
+- **Top sheet.** The method is the layered drawing that ELK implements (columns by signal flow,
+  crossing reduction by sweeps, lanes for nets that pass a column, ordered tracks in the channels
+  between columns). ELK itself stays excluded for the reasons in the table above (EPL-2.0, a Java or
+  JavaScript runtime beside Python). The plan is own code, `src/agentic_pcb/redraw/top.py` (about 360
+  lines); on bass-interface it brings the top sheet from 131 crossings to 6. Python libraries for
+  layered graph layout were not surveyed; that is open if the own plan stops being enough, for
+  example for buses.
+- **Paper size.** Choosing the order and the row breaks of a handful of blocks per sheet is a small
+  search, `src/agentic_pcb/redraw/pack.py` (120 lines). Rectangle-packing libraries were not
+  surveyed.
+- **Other designs.** The engine was run on the 15 KiCad demo projects that have a schematic; see
+  [milestone2_report.md](milestone2_report.md) for the result of each. The comparison with
+  schematizer on bass-interface (above) was not repeated.
+
 ## Consequences
 
 - Own engine, kept small: read the circuit, place by pin side and signal flow, wire, label the rest,
-  compare the netlist. See [milestone1_report.md](milestone1_report.md).
+  compare the netlist. See [milestone1_report.md](milestone1_report.md) and
+  [milestone2_report.md](milestone2_report.md).
 - `kicad-cli` stays the judge: netlist export (XML), ERC, PDF.
 - Revisit when KiCad 11 is stable (schematic IPC API) and when schematizer writes the KiCad 10 format;
   the netlist comparison works for any tool's output, so a second backend can be tried at any time.
