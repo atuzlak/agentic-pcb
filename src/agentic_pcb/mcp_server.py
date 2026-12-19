@@ -85,6 +85,45 @@ def build_server(project_args):
         """Cost of this run and this month against the caps."""
         return engine().spend_status()
 
+    @srv.tool()
+    def route(board: str = "", output: str = "", nets: list[str] | None = None, skip_nets: list[str] | None = None,
+              max_passes: int = 0, timeout_s: float = 0, rip_up: bool = False, in_place: bool = False,
+              ground_vias: bool = False) -> dict:
+        """Route a placed board with Freerouting (a separate program): only copper that adds no DRC finding is kept
+        (a net whose copper does is left out), zones are refilled, and the result goes to a new file
+        (<board>.routed.kicad_pcb; `in_place` overwrites the board, with a backup). Default board: the project's.
+        `nets` routes only these, `skip_nets` never routes these (e.g. a plane net); existing copper stays unless
+        `rip_up`. A tool, not a gate: the phase's checks and review still decide. Returns the report (connections
+        routed and unrouted with net names, vias, DRC before and after, time, Freerouting version)."""
+        from pathlib import Path
+
+        from .route import RouteError, RouteOptions, RouteUnavailable, route_board
+        try:
+            e = engine()
+            root, build, cfg_path = e.p.root, e.p.build, e.p.config_path
+            cfg = e.p.raw.get("route") if isinstance(e.p.raw.get("route"), dict) else {}
+            default_board = root / e.p.paths["pcb"]
+        except FileNotFoundError:
+            root, build, cfg_path, cfg, default_board = Path.cwd(), Path.cwd() / "build", None, {}, None
+        target = Path(board) if board else default_board
+        if target is None:
+            return {"ok": False, "error": "no board given and no agentic-pcb project found"}
+        target = target if target.is_absolute() else root / target
+        opts = RouteOptions(nets=list(nets) if nets else None, skip_nets=list(skip_nets or []),
+                            max_passes=max_passes or int(cfg.get("max_passes", 20)),
+                            timeout_s=timeout_s or float(cfg.get("timeout_s", 900)),
+                            threads=int(cfg.get("threads", 1)), rip_up=rip_up, ground_vias=ground_vias)
+        out = (Path(output) if Path(output).is_absolute() else root / output) if output else None
+        try:
+            r = route_board(target, out, opts, report_dir=build / "route", in_place=in_place, config=cfg_path)
+        except RouteUnavailable as ex:
+            return {"ok": False, "error": str(ex), "missing": ex.missing}
+        except RouteError as ex:
+            return {"ok": False, "error": str(ex)}
+        from .route.report import lines
+        r["connections"]["unrouted_list"] = r["connections"]["unrouted_list"][:80]
+        return {"ok": bool(r.get("written")) or r["complete"], "summary": "\n".join(lines(r)), "report": r}
+
     return srv
 
 

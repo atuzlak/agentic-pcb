@@ -1,0 +1,43 @@
+agentic-pcb
+Copyright 2026 Aleksandar Tuzlak
+Licensed under the Apache License, Version 2.0 (LICENSE).
+
+------------------------------------------------------------------------------
+copperhead (routing step of `agentic-pcb route`)
+
+copperhead
+Copyright 2026 Copperhead Private Limited
+
+This product includes software developed at Copperhead Private Limited
+(https://github.com/copperheadhq/copperhead).
+
+Source: https://github.com/copperheadhq/copperhead, commit
+95f401bb71b65c0c514bc0ac6ae3a4f387415a1f (2026-12-17), Apache License 2.0
+(the same licence text as this repository's LICENSE).
+
+Copied and modified (each file carries the Apache-2.0 header and a "MODIFIED by agentic-pcb" note):
+  src/agentic_pcb/route/helpers/specctra-helper.py  from src/routing-engine/specctra-helper.py
+      (licence header added; `export --skip-nets-file=` added: nets moved to net classes that
+      Freerouting is told to ignore)
+  src/agentic_pcb/route/helpers/refill-zones.py     from src/kicad/refill-zones.py
+      (licence header added; otherwise unchanged)
+
+Ported from TypeScript to Python and modified (Apache-2.0 header and a "MODIFIED by agentic-pcb" note
+in each file):
+  src/agentic_pcb/route/splice.py  from src/routing-engine/splice.ts
+  src/agentic_pcb/route/drc.py     from src/kicad/report.ts and src/routing-engine/route.ts
+                                   (the "no new DRC finding" comparison)
+  src/agentic_pcb/route/engine.py  from src/routing-engine/route.ts (the routing flow)
+  src/agentic_pcb/route/tools.py   from src/routing-engine/discovery.ts, process.ts and
+                                   adapters/freerouting.ts
+Main modifications: per-net pruning (a net whose new copper adds a DRC finding is left out, the rest
+is kept; copperhead keeps all or nothing), nets to route or skip, rip-up, ground vias off by default,
+no second clear-spokes pass, refill with `kicad-cli pcb drc --refill-zones --save-board`, Freerouting
+kept off the network and out of the user's settings. Details: docs/routing.md.
+
+------------------------------------------------------------------------------
+Freerouting (not included)
+
+`agentic-pcb route` runs Freerouting (https://github.com/freerouting/freerouting, GPL-3.0) as a
+separate program that the user installs. No Freerouting code or jar is part of this repository or its
+packages.

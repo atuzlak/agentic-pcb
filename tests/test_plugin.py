@@ -37,5 +37,5 @@ def test_mcp_server_tools(tmp_path, monkeypatch):
         ready = await srv.call_tool("ready", {})
         return names, ready
     names, ready = asyncio.run(go())
-    assert names == ["status", "ready", "check", "done", "review", "readability", "budget"]
+    assert names == ["status", "ready", "check", "done", "review", "readability", "budget", "route"]
     assert ready.structured_content == {"result": ["a"]}
