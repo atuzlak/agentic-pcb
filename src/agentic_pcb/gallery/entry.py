@@ -24,7 +24,11 @@ from pathlib import Path
 import yaml
 
 from .. import __version__, tracking
+from ..fab import package_files as fab_files
+from ..fab import settings as fab_settings
 from ..gates import review_summary
+from ..scope import label as scope_label
+from ..scope import parse as scope_parse
 from . import costs, media
 
 SCHEMA = 1
@@ -38,7 +42,8 @@ AGENT_LABELS = {"claude-sdk": "Claude Agent SDK", "claude": "Claude Code (headle
                 "mini-swe-agent": "mini-swe-agent", "replay": "replay agent (no model)"}
 KEY_CHECKS = {"erc": "ERC", "drc": "DRC", "schematic_readability": "Schematic readability",
               "ngspice_meas": "Simulation limits", "ngspice": "Simulation", "board_stackup": "Board rules",
-              "jlcpcb_package": "JLCPCB package", "cost_summary": "Unit cost", "firmware": "Firmware"}
+              "jlcpcb_package": "JLCPCB package", "fab_package": "Order package",
+              "package_agrees": "Package matches the board", "cost_summary": "Unit cost", "firmware": "Firmware"}
 DOC_MAX_BYTES = 400_000
 OVERRIDE_KEYS = ("title", "description", "category", "publish", "ordered", "built", "measured", "invoice",
                  "repository", "links", "facts", "images", "cover", "render", "docs", "note", "license")
@@ -238,11 +243,13 @@ def init_block(root: Path, raw: dict, profile: str) -> str:
 
 # ------------------------------------------------------------------ status
 
-def _status(phases: list[dict], run_state: str, meta: dict, note: str = "", pkg: dict | None = None) -> dict:
-    """Phases done, the state of the run and the status ladder (``costs.ladder``: its rules are there)."""
+def _status(phases: list[dict], run_state: str, meta: dict, note: str = "", pkg: dict | None = None,
+            scope: dict | None = None) -> dict:
+    """Phases done, the state of the run and the status ladder (``costs.ladder``: its rules are there). The
+    phases are those of the project's scope; phases outside it are not counted."""
     done = sum(1 for p in phases if p["status"] == "done")
     complete = bool(phases) and done == len(phases)
-    lad = costs.ladder(phases, pkg, meta)
+    lad = costs.ladder(phases, pkg, meta, scope)
     flags = {s["name"]: s["reached"] for s in lad["steps"] if s["name"] in costs.MANUAL}
     return {"phases_done": done, "phases_total": len(phases), "complete": complete, "run": run_state,
             "stage": lad["step"], "note": note, **flags, "ladder": lad, "package": pkg}
@@ -492,6 +499,15 @@ def snapshot_run(root: Path | None, dest: Path | None, project=None, overrides: 
              for t in ((cfg.get("toolchain") or {}).get("tools") or []) if t.get("installed")]
     design = raw.get("design") if isinstance(raw.get("design"), dict) else {}
     bench = raw.get("bench") if isinstance(raw.get("bench"), dict) else {}
+    # scope and board house (scope.py, fab.py); from the raw project file when the project does not load
+    scope, outside, fabs = (project.scope, list(project.out_of_scope), dict(project.fab)) if project else (None, [], None)
+    if project is None:
+        try:
+            scope = scope_parse(raw.get("scope"))
+            fabs = fab_settings(design)
+            fabs["dir"] = str((raw.get("paths") or {}).get("fab_dir") or fabs["dir"])
+        except ValueError:
+            scope, fabs = None, None
     failed_usd = sum(attempt_usd.get((p["name"], h.get("attempt")), 0.0) for p in phases for h in p["history"]
                      if h["result"] in ("FAIL", "CHECKS FAIL"))
     commit = str(cfg.get("framework_commit") or "")
@@ -506,10 +522,13 @@ def snapshot_run(root: Path | None, dest: Path | None, project=None, overrides: 
         "spec": {"profile": profile, "device": bench.get("device"), "level": bench.get("level"),
                  "level_status": bench.get("status"), "covers": bench.get("covers") or [],
                  "variant": variant.get("name"), "variant_description": variant.get("description"),
+                 "scope": scope, "scope_label": scope_label(scope), "outside_scope": outside,
+                 "fab": {k: fabs.get(k) for k in ("house", "assembly", "source", "dir")} if fabs else None,
                  "limits": {"cost": design.get("cost"), "board": design.get("board"), "jlcpcb": design.get("jlcpcb")}},
         "run": {"id": run.get("id"), "started": run.get("started"),
                 "last_event": events[-1].get("t") if events else None},
-        "status": _status(phases, run_state, meta, note, costs.package(root)),
+        "status": _status(phases, run_state, meta, note,
+                          costs.package(root, fabs["dir"], fab_files(fabs)) if fabs else costs.package(root), scope),
         "phases": phases,
         "method": {
             "harness": [{"name": AGENT_LABELS.get(a, a), "adapter": a, "version": None} for a in agents],
@@ -842,7 +861,7 @@ def apply_overrides(entry: dict, over: dict) -> dict:
     if any(k in over for k in costs.MANUAL):
         old = {s["name"]: s for s in (st.get("ladder") or {}).get("steps") or []}
         flags = {k: over[k] if k in over else old.get(k, {}) for k in costs.MANUAL}
-        lad = costs.ladder(entry.get("phases") or [], st.get("package"), flags)
+        lad = costs.ladder(entry.get("phases") or [], st.get("package"), flags, (entry.get("spec") or {}).get("scope"))
         st.update({s["name"]: s["reached"] for s in lad["steps"] if s["name"] in costs.MANUAL})
         st["ladder"], st["stage"] = lad, lad["step"]
     if isinstance(over.get("invoice"), dict):

@@ -252,7 +252,7 @@ def compare_table(entries: list[dict]) -> str:
         design = (e.get("numbers") or {}).get("api_cost") or {}
         frac = st["phases_done"] / st["phases_total"] if st["phases_total"] else 0
         step = st.get("stage", "in progress")
-        order = costs.LADDER.index(step) if step in costs.LADDER else 0
+        order = costs.rank(step)
         batch, batch_v = batch_cost(e)
         tot, tot_v = total_cost(e)
         sub = '<span class="sub">at list prices, not billed</span>' if design.get("billed") is False and c is not None else ""
@@ -291,7 +291,8 @@ def compare_page(entries: list[dict], site: dict) -> str:
     body = f"""<header class="board-head">
 <h1>Compare</h1>
 <p class="small muted">One row per board; the columns sort. Status is the highest step reached on the ladder \
-in progress, designed, production-ready, ordered, built, measured. Attempts count every try of a phase, including \
+in progress, designed, production-ready, ordered, built, measured (a project with a smaller scope ends at schematic \
+done or layout done). Attempts count every try of a phase, including \
 tries that failed the gate checks or the review. Design cost is what the model calls of the run cost; active time \
 is the sum of the gaps between recorded events that are shorter than 15 minutes. Cost per unit and batch cost are \
 the project's own estimate, or the invoice where one was entered. Amounts in different currencies are shown side \
@@ -366,6 +367,8 @@ def manufacturing_line(e: dict) -> str:
     if m.get("invoice"):
         i = m["invoice"]
         text += ("; " if text else "") + nowrap(f"invoice {money(i['total'], i['currency'])}")
+    if not text and costs.outside_scope(e):
+        return '<span class="nr">not in the scope of this project</span>'
     return text or not_yet(e)
 
 

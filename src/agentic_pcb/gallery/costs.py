@@ -10,9 +10,14 @@ Status ladder, lowest to highest; the card shows the highest step reached:
 * **in progress**       a run exists
 * **designed**          every design phase passed its gate and review (architecture, schematic, pcb,
                         firmware, enclosure: those the profile has; all phases if it has none of these)
-* **production-ready**  the phases ``jlcpcb`` and ``final`` passed and the order package holds Gerbers, BOM,
-                        CPL and stock check
+* **production-ready**  the phases ``release`` (``jlcpcb`` in runs that began before 2026-12-19) and ``final``
+                        passed and the order package holds the files the house and assembly mode need (JLCPCB
+                        assembly: Gerbers, BOM, CPL and stock check; ``fab.package_files``)
 * **ordered**, **built**, **measured**   stated by the owner in the ``gallery:`` block, with a date
+
+A project with a smaller scope (``scope: schematic`` or ``pcb``, scope.py) has a shorter ladder: in progress,
+then **schematic done** or **layout done** when every phase of its scope passed (``pcb``: then the owner's
+steps). Scope ``release`` keeps the full ladder: it ends with the order package.
 """
 from __future__ import annotations
 
@@ -23,6 +28,8 @@ import re
 from pathlib import Path
 
 LADDER = ("in progress", "designed", "production-ready", "ordered", "built", "measured")
+SCOPE_STEP = {"schematic": "schematic done", "pcb": "layout done"}       # last step of a smaller scope
+RELEASE_PHASES = ("release", "jlcpcb")                                  # the manufacturing phase, old name second
 DESIGN_PHASES = ("architecture", "schematic", "pcb", "firmware", "enclosure")
 PACKAGE = (("Gerbers", "gerbers.zip"), ("BOM", "bom.csv"), ("CPL", "cpl.csv"), ("stock check", "stock_check.csv"))
 MANUAL = ("ordered", "built", "measured")
@@ -58,32 +65,56 @@ def stock_snapshot(path: Path) -> str | None:
     return dates[-1] if dates else None
 
 
-def package(root: Path | None, folder: str = "jlcpcb") -> dict | None:
-    """Which files of the order package exist, and the date of its stock data."""
+def package(root: Path | None, folder: str = "jlcpcb", need=None) -> dict | None:
+    """Which files of the order package exist, and the date of its stock data. ``need``: [(label, file)] that
+    the house and assembly mode require (``fab.package_files``); default: JLCPCB assembly."""
     if root is None:
         return None
-    files = {label: (root / folder / name).is_file() for label, name in PACKAGE}
+    files = {label: (root / folder / name).is_file() for label, name in (need or PACKAGE)}
     return {"files": files, "complete": all(files.values()),
-            "stock_snapshot": stock_snapshot(root / folder / "stock_check.csv") if files["stock check"] else None}
+            "stock_snapshot": stock_snapshot(root / folder / "stock_check.csv") if files.get("stock check") else None}
 
 
-def ladder(phases: list[dict], pkg: dict | None, flags: dict) -> dict:
-    """The status ladder of a device from its phases, its order package and the owner's flags."""
+def rank(step: str) -> int:
+    """Position of a ladder step, for sorting (the last step of a smaller scope ranks with 'designed')."""
+    return LADDER.index(step) if step in LADDER else 1 if step in SCOPE_STEP.values() else 0
+
+
+def _and(items: list[str]) -> str:
+    return ", ".join(items[:-1]) + " and " + items[-1] if len(items) > 1 else "".join(items)
+
+
+def ladder(phases: list[dict], pkg: dict | None, flags: dict, scope: dict | None = None) -> dict:
+    """The status ladder of a device from its phases, its order package, the owner's flags and its scope."""
     status = {p["name"]: p["status"] for p in phases}
+    level = (scope or {}).get("level", "full")
+    if level in SCOPE_STEP:                     # a project that ends before the order package
+        names = list(status)
+        steps = [{"name": "in progress", "reached": True, "date": None, "rule": "a run exists"},
+                 {"name": SCOPE_STEP[level], "reached": bool(names) and all(status[n] == "done" for n in names),
+                  "date": None, "rule": f"every phase of the project's scope '{level}' passed its gate and review "
+                                        f"({', '.join(names)}); the project does not go further"}]
+        for name in (MANUAL if level == "pcb" else ()):
+            f = flag(flags.get(name))
+            steps.append({"name": name, "reached": f["reached"], "date": f["date"], "rule": "stated by the owner"})
+        return {"step": [s["name"] for s in steps if s["reached"]][-1], "steps": steps}
     design = [n for n in status if n in DESIGN_PHASES] or list(status)
     designed = bool(design) and all(status[n] == "done" for n in design)
-    passed = all(status.get(n) == "done" for n in ("jlcpcb", "final"))
+    rel = next((n for n in RELEASE_PHASES if n in status), RELEASE_PHASES[0])
+    passed = all(status.get(n) == "done" for n in (rel, "final"))
     ready = passed and bool(pkg and pkg.get("complete"))
     missing = [k for k, v in ((pkg or {}).get("files") or {}).items() if not v]
+    labels = list(((pkg or {}).get("files") or {})) or [label for label, _ in PACKAGE]
     steps = [
         {"name": "in progress", "reached": True, "date": None, "rule": "a run exists"},
         {"name": "designed", "reached": designed, "date": None,
          "rule": "every design phase passed its gate and review (" + ", ".join(design) + ")"},
         {"name": "production-ready", "reached": ready, "date": None,
-         "rule": "phases jlcpcb and final passed; Gerbers, BOM, CPL and stock check are in the order package",
+         "rule": f"phases {rel} and final passed; {_and(labels)} are in the order package",
          "detail": ("stock data of " + pkg["stock_snapshot"] if ready and pkg.get("stock_snapshot") else
-                    "date of the stock data not recorded" if ready else
-                    "phases jlcpcb and final have not both passed" if not passed else
+                    "date of the stock data not recorded" if ready and "stock check" in labels else
+                    "" if ready else
+                    f"phases {rel} and final have not both passed" if not passed else
                     "missing in the order package: " + ", ".join(missing))},
     ]
     for name in MANUAL:
@@ -215,6 +246,13 @@ def cost_card(entry: dict) -> dict:
     }
 
 
+def outside_scope(entry: dict) -> bool:
+    """The manufacturing cost is not part of this project: its scope has no docs phase (scope.py)."""
+    sc = (entry.get("spec") or {}).get("scope") or {}
+    full = sc.get("level", "full") == "full" and not sc.get("switches")
+    return not full and "docs" not in {p.get("name") for p in entry.get("phases") or []}
+
+
 # ------------------------------------------------------------------ text form (agentic-pcb costs)
 
 def _amt(x) -> str:
@@ -234,8 +272,10 @@ def _dur(s) -> str:
 def format_card(entry: dict) -> str:
     c = entry.get("cost_card") or cost_card(entry)
     d, st, m, tot = c["design"], c["status"], c["manufacturing"], c["total"]
+    sc = (entry.get("spec") or {}).get("scope_label")
     L = [f"Cost card: {entry.get('title')}  [{entry.get('slug')}]", "",
-         f"Status: {st['step']}  ({st['phases_done']} of {st['phases_total']} phases done)"]
+         f"Status: {st['step']}  ({st['phases_done']} of {st['phases_total']} phases done"
+         + (f"; scope: {sc}" if sc and sc != "full" else "") + ")"]
     for s in st["steps"]:
         L.append(f"  [{'x' if s['reached'] else ' '}] {s['name']:17}" + (f" {s['date']}" if s.get("date") else "")
                  + (f"  ({s['detail']})" if s.get("detail") and s["name"] == "production-ready" else ""))
@@ -269,6 +309,9 @@ def format_card(entry: dict) -> str:
         for b in m["quantity_breaks"]:
             L.append(f"  at {b['units']} units: " + (f"{cur} {b['per_unit']:,.2f} per unit" if b["per_unit"] is not None else "")
                      + (f", {cur} {b['total']:,.2f} total" if b["total"] is not None else ""))
+    elif outside_scope(entry):
+        L.append(f"  not in the scope of this project (scope: {(entry.get('spec') or {}).get('scope_label')}): "
+                 "no docs phase, no docs/cost_summary.json")
     else:
         L.append("  not yet: docs/cost_summary.json is written in the docs phase")
     if m and m.get("invoice"):

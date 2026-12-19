@@ -1,7 +1,7 @@
 """The download of a board: one ZIP with all of its files.
 
 What goes in, where it exists: SPEC.md and spec/, DECISIONS.md, docs/, reviews/, the KiCad project (hardware/),
-sim/, firmware/, the manufacturing package (jlcpcb/), the licence files, the data of the board's page
+sim/, firmware/, the manufacturing package (jlcpcb/, or the folder of another house), the licence files, the data of the board's page
 (entry.json) and a README.txt. What never goes in: hidden files and folders (.git, .agentic-pcb, ...), build
 output and caches, session prompts, transcripts and run logs, backups and lock files, links, large media, and
 anything outside the project folder.
@@ -42,6 +42,8 @@ WHAT = {"SPEC.md": "the specification", "spec": "parts of the specification that
         "reviews": "the reports of the reviewer", "hardware": "the KiCad project: schematic, board, libraries",
         "sim": "simulations", "firmware": "firmware",
         "jlcpcb": "the manufacturing package: Gerbers, parts list, placement, order settings, cost",
+        **{h: "the manufacturing package: Gerbers, parts list, placement, order settings, cost"
+           for h in ("fab", "pcbway", "aisler", "eurocircuits")},
         "entry.json": "the data of the board's page in the gallery", "README.txt": "this file"}
 NEVER_DIRS = {"build", "__pycache__", "node_modules", "venv", "cache", "caches", "tmp", "temp", "log", "logs",
               "sessions", "design_sessions", "transcripts", "prompts", "backup", "backups"}
@@ -319,6 +321,12 @@ def source(spec: dict, root: Path | None, base: Path | None = None) -> dict | No
         include += [Path(str(paths[k])).parts[0] for k in ("kicad_project", "schematic", "pcb", "sim")
                     if paths.get(k) and not Path(str(paths[k])).is_absolute()]
         include.append(str(raw.get("reviews") or "reviews"))
+        try:                                          # the order package of the project's house (fab.py)
+            from ..fab import settings
+            design = raw.get("design") if isinstance(raw.get("design"), dict) else {}
+            include.append(Path(str(paths.get("fab_dir") or settings(design)["dir"])).parts[0])
+        except (ValueError, IndexError):
+            pass
         never = {Path(str(raw.get(k) or d)).name for k, d in (("build", "build"), ("state_dir", ".agentic-pcb"))}
     else:
         given = cfg.get("from") or spec.get("images_from")
