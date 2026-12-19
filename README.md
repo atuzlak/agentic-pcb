@@ -10,14 +10,15 @@ benchmark.
 It generalises the workflow that produced **bass-interface** (github.com/atuzlak/bass-interface), a bass
 DI and USB audio interface designed by AI agents, built and measured.
 
-> **Status: pre-alpha.** The engine, the checks, the guards, the budget, the recorder, the run driver and
-> the agent adapters exist and are tested (pytest), and the extracted checks reproduce the reference
-> design's results exactly ([docs/regression_bass_interface.md](docs/regression_bass_interface.md)).
-> The whole loop has run end to end **without a model**: the replay agent took the recorded files of
-> bass-interface v1 through all ten phases, with two injected failures and a budget pause
-> ([docs/replay.md](docs/replay.md)). **No run with a model has been started yet**; the adapters for real
-> agents are checked against documentation and installed packages only
-> ([docs/agent_adapters.md](docs/agent_adapters.md)). Licence: [Apache-2.0](LICENSE).
+> **Status: alpha.** The first run with models is complete: **pilot-01**, a USB-C 3.3 V supply, went from
+> its written spec through all seven phases (architecture, schematic, board, firmware, order package, docs,
+> final review) with Claude Sonnet designing and Claude Opus reviewing, for USD 30.21 of API cost and 2.8 h
+> of agent time; 10 of 18 attempts failed review and were redone, and a person stepped in twice. It has
+> not been built yet. Its predecessor, **bass-interface**, was designed by agents, built and measured.
+> Every board, with method and costs: [the gallery](https://atuzlak.github.io/agentic-pcb-gallery/).
+> The extracted checks reproduce the reference design's results exactly
+> ([docs/regression_bass_interface.md](docs/regression_bass_interface.md)), and the whole loop also runs
+> without a model as a replay ([docs/replay.md](docs/replay.md)). Licence: [Apache-2.0](LICENSE).
 
 ## How it works
 
